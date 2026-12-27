@@ -8,6 +8,11 @@ name: Mailbox verwerken
 # Draait elk uur op minuut 7 (bewust niet op :00 — GitHub stelt geplande runs
 # op dat drukke moment vaak uit). Handmatig kan altijd via de knop.
 
+# Nooit twee runs tegelijk, anders kunnen ze elkaars leads overschrijven.
+concurrency:
+  group: mailbot
+  cancel-in-progress: false
+
 on:
   schedule:
     - cron: '7 * * * *'
@@ -28,6 +33,11 @@ jobs:
           MS_CLIENT_SECRET: ${{ secrets.MS_CLIENT_SECRET }}
           FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
         run: node scripts/mailbot.js
+      # Zet antwoordvoorstellen klaar in de tracker. Verstuurt niets.
+      - name: Eerste antwoord voorbereiden
+        env:
+          FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
+        run: node scripts/eersteAntwoord.js
       - name: Verwerk nieuwe support-mails
         if: always()
         env:

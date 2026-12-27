@@ -11,6 +11,8 @@
 // openstaande lead van dezelfde klant. Verdwenen leads komen zo vanzelf terug.
 // Benodigde secrets: MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET
 
+const { beoordeelReactie, alleenEigenTekst } = require('./eersteAntwoord.js');
+
 const MAILBOX = 'store@q-line.com';
 // Verwerkte aanvragen worden door Frank verplaatst naar de map "Q-Line store
 // aanvragen" (archief). De bot moet dus ALLEEN de Postvak IN uitlezen, nooit
@@ -44,6 +46,7 @@ function stripHtml(html) {
     .replace(/<style[\s\S]*?<\/style>/gi, '')
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(td|th)>/gi, ' ')
     .replace(/<\/(p|div|tr|li)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
@@ -147,16 +150,16 @@ function extractStructuredData(bodyText, fromName, fromEmail) {
   const email = eersteEmail(extractField(bodyText, ['e-?mail-?adres(?:se)?', 'e-?mail(?:adres)?', 'email'])) || eersteEmail(fromEmail) || '';
   // "phone\s*number" MOET vóór het losse "phone" staan, anders vangt "phone"
   // alleen "Phone" en komt "number 0612345678" als waarde mee.
-  const telefoon = extractField(bodyText, ['telefoon(?:nummer)?', 'tel(?:efoonnr)?', 'phone\\s*number', 'phone', 'mobiel']) || extractPhone(bodyText);
+  const telefoon = extractField(bodyText, ['telefoon(?:nummer)?', 'telefonnummer', 'tel(?:efoonnr)?', 'phone\\s*number', 'phone', 'mobiel']) || extractPhone(bodyText);
   // Idem: de samengestelde labels moeten vóór de losse "straat"/"address" staan.
-  const straat = extractField(bodyText, ['straat\\s*en\\s*huisnummer', 'street\\s*and\\s*house\\s*number', 'adres', 'address', 'straat']);
-  const postcode = extractField(bodyText, ['postcode', 'zip(?:code)?', 'plz']);
-  const plaats = extractField(bodyText, ['plaats', 'city', 'woonplaats', 'stadt']);
+  const straat = extractField(bodyText, ['straat\\s*en\\s*huisnummer', 'straße\\s*und\\s*hausnummer', 'street\\s*and\\s*house\\s*number', 'adres', 'address', 'straat']);
+  const postcode = extractField(bodyText, ['postcode', 'postleitzahl', 'zip(?:code)?', 'plz']);
+  const plaats = extractField(bodyText, ['plaats', 'city', 'woonplaats', 'stadt', 'ort']);
   const landVeld = extractField(bodyText, ['land', 'country']);
   const product = extractField(bodyText, ['product', 'interesse\\s*in', 'onderwerp']);
-  const contactWay = extractField(bodyText, ['gewenste\\s*manier\\s*van\\s*contact', 'contact\\s*voorkeur', 'voorkeur\\s*contact', 'preferred\\s*contact\\s*(?:way|method)?', 'liever\\s*(?:gebeld|gemaild)']);
-  const kooptermijn = extractField(bodyText, ['kooptermijn', 'wanneer.*(?:kopen|aanschaf)', 'when.*(?:buy|purchase)']);
-  const typeKlant = extractField(bodyText, ['type\\s*(?:bedrijf|klant)', 'soort\\s*bedrijf', 'business\\s*type']);
+  const contactWay = extractField(bodyText, ['gewenste\\s*manier\\s*van\\s*contact', 'bevorzugte\\s*kontaktmethode', 'contact\\s*voorkeur', 'voorkeur\\s*contact', 'preferred\\s*contact\\s*(?:way|method)?', 'liever\\s*(?:gebeld|gemaild)']);
+  const kooptermijn = extractField(bodyText, ['kooptermijn', 'wann\\s*planen\\s*sie\\s*den\\s*kauf\\?', 'wanneer\\s*verwacht\\s*u\\s*tot\\s*aankoop\\s*over\\s*te\\s*gaan\\?', 'wanneer.*(?:kopen|aanschaf)', 'when.*(?:buy|purchase)']);
+  const typeKlant = extractField(bodyText, ['welche\\s*art\\s*von\\s*betrieb\\s*oder\\s*situation\\s*trifft\\s*auf\\s*sie\\s*zu\\?', 'wat\\s*is\\s*de\\s*aard\\s*van\\s*uw\\s*bedrijf\\s*of\\s*situatie\\?', 'type\\s*(?:bedrijf|klant)', 'soort\\s*bedrijf', 'business\\s*type']);
   const aanvraagnr = extractAanvraagnr(bodyText);
 
   const adres = [straat, postcode, plaats, landVeld].filter(Boolean).join(', ');
@@ -540,6 +543,11 @@ async function main() {
         zetVeld(bestaande, 'aiVoorstel', voorstel);
         zetVeld(bestaande, 'aiVoorstelDatum', m.receivedDateTime);
       }
+      // Reactie op ons eerste antwoord: hoe serieus is deze klant? (A/B/C)
+      if (bestaande.eersteAntwoord && bestaande.eersteAntwoord.status === 'verstuurd') {
+        const klasse = await beoordeelReactie(bestaande, bodyText);
+        if (klasse) zetVeld(bestaande, 'klasse', klasse);
+      }
       samengevoegdTeller++;
     } else {
       uniekTeller++;
@@ -594,6 +602,15 @@ async function main() {
       tekst: sentBodyText.slice(0, 800) || sm.subject || 'Mail verstuurd',
     });
     voegMailIdToe(doelLead, key);
+    // Eerste antwoord verstuurd: bewaar wat Frank er echt van maakte, zodat
+    // volgende voorstellen daarvan leren.
+    const ea = doelLead.eersteAntwoord;
+    if (ea && ['concept', 'geopend'].includes(ea.status) && sm.sentDateTime > ea.versies[0].ts) {
+      zetVeld(doelLead, 'eersteAntwoord', {
+        ...ea, status: 'verstuurd', definitief: alleenEigenTekst(sentBodyText), verstuurdOp: sm.sentDateTime, ts: new Date().toISOString(),
+      });
+      if (doelLead.status === 'nieuw') zetVeld(doelLead, 'status', 'contact');
+    }
     // Frank heeft zelf gereageerd -> klaarstaand AI-voorstel is niet meer actueel,
     // tenzij dat voorstel van NA deze verzonden mail is.
     if (doelLead.aiVoorstel && (!doelLead.aiVoorstelDatum || doelLead.aiVoorstelDatum < sm.sentDateTime)) {

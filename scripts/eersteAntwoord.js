@@ -51,6 +51,9 @@ function voorkeurContact(lead) {
 // worden dan opnieuw gemaakt. Teksten die Frank of Jennifer zelf aanpaste
 // blijven letterlijk staan.
 const GENERATIE = 2;
+// Ophogen als alleen de vaste controle wijzigt: strategie en waarschuwingen
+// worden dan opnieuw gemaakt, de tekst blijft staan.
+const CONTROLE = 2;
 
 // Referenties die op verzoek helemaal opnieuw geschreven worden (handmatige run).
 const HERSCHRIJF = new Set(String(process.env.HERSCHRIJF || '').split(/[\s,]+/).filter(Boolean));
@@ -101,7 +104,7 @@ function kenmerk(onderwerp, tekst) {
   return h.toString(36);
 }
 function strategieVerouderd(ea) {
-  return !!ea.tekst && ea.strategieVan !== kenmerk(ea.onderwerp, ea.tekst);
+  return !!ea.tekst && (ea.strategieVan !== kenmerk(ea.onderwerp, ea.tekst) || ea.controle !== CONTROLE);
 }
 // Heeft Frank of Jennifer de tekst zelf aangepast? Dan blijft die letterlijk staan.
 function isGecorrigeerd(ea) {
@@ -290,14 +293,21 @@ async function vraagAI(prompt, maxTokens) {
 }
 
 // Harde controle in code, los van wat de AI van zijn eigen tekst vindt.
-function vasteControle(tekst, taal) {
+// De 230V-regel geldt alleen voor stapmolens; een solarium kan wel op 400V werken.
+function isMolen(lead) {
+  const o = productnaam(lead);
+  return VAKKENNIS[0].bij.test(o) && !VAKKENNIS[0].niet.test(o);
+}
+
+function vasteControle(tekst, taal, molen) {
   const f = [];
   if ((tekst.match(/\?/g) || []).length > 3) f.push('Er staan te veel vragen in. Houd er hooguit twee, plus eventueel of het nog speelt.');
   if (tekst.split(/\s+/).length > 150) f.push('De mail is langer dan 150 woorden. Kort hem in.');
   if (/https?:|www\./i.test(tekst)) f.push('Er staat een webadres in. Haal het weg.');
   if (taal === 'de' && /offerte/i.test(tekst)) f.push('In het Duits is het Angebot, niet Offerte.');
   if (/g(ü|ue)nstigst|goedkoopst|cheapest|richtige wahl|juiste keuze|solide wahl|ideale? (wahl|keuze|l(ö|oe)sung)/i.test(tekst)) f.push('Er staat een oordeel of vergelijking in die niet uit de bronnen komt. Haal het weg.');
-  if (/mooi project|sch(ö|oe)nes projekt|nehmen wir (gerne )?ernst|z(ö|oe)gern sie nicht|aarzel niet|do not hesitate|paddock|400\s*-?v|starkstrom|krachtstroom/i.test(tekst)) f.push('Er staat een vulzin of een begrip in dat Frank heeft afgekeurd (zoals paddock of 400V). Haal het weg.');
+  if (/mooi project|sch(ö|oe)nes projekt|nehmen wir (gerne )?ernst|z(ö|oe)gern sie nicht|aarzel niet|do not hesitate|paddock/i.test(tekst)) f.push('Er staat een vulzin of een begrip in dat Frank heeft afgekeurd (zoals paddock). Haal het weg.');
+  if (molen && /400\s*-?v|starkstrom|krachtstroom/i.test(tekst)) f.push('Er staat 400V of krachtstroom in, maar onze molens werken op 230V. Haal het weg.');
   return f;
 }
 
@@ -305,6 +315,7 @@ async function maakVoorstel(lead, leads, nu, product) {
   const oud = lead.eersteAntwoord;
   const basis = {
     gen: GENERATIE,
+    controle: CONTROLE,
     kennis: vakkennisVoor(lead),
     product: product ? { titel: product.titel, variant: product.variant, url: product.url, prijs: product.prijs } : null,
   };
@@ -318,7 +329,7 @@ Deze mail is door een mens gecontroleerd en ligt vast:
 Onderwerp: ${oud.onderwerp}
 ${oud.tekst}
 
-Beschrijf in 2 zinnen Nederlands wat deze klant wil en wat deze mail precies doet. Kies ook de route: offreren, kwalificeren, techniek, service, dealer of bestaand. Geef maximaal 10 korte productgegevens van deze variant.
+Beschrijf in 2 zinnen Nederlands wat deze klant wil en wat deze mail precies doet. Noem niet wat er in de mail ontbreekt. Kies ook de route: offreren, kwalificeren, techniek, service, dealer of bestaand. Geef maximaal 10 korte productgegevens van deze variant.
 Antwoord ALLEEN met JSON: {"route":"...","strategie":"...","feiten":["..."]}`, 900);
     // Alleen bij nieuwe schrijfregels mag de route wijzigen. Tekst, status en
     // de controle van Jennifer blijven anders zoals ze zijn.
@@ -327,7 +338,7 @@ Antwoord ALLEEN met JSON: {"route":"...","strategie":"...","feiten":["..."]}`, 9
     return {
       ...oud, ...basis, route, strategie: r.strategie || '', feiten: (r.feiten || []).slice(0, 10),
       status: nieuweRegels ? (VERKOOPROUTES.includes(route) ? 'concept' : 'route') : oud.status,
-      letOp: aandachtspunten(lead, leads, oud.onderwerp, oud.tekst, product).concat(vasteControle(oud.tekst, oud.taal)),
+      letOp: aandachtspunten(lead, leads, oud.onderwerp, oud.tekst, product).concat(vasteControle(oud.tekst, oud.taal, isMolen(lead))),
       strategieVan: kenmerk(oud.onderwerp, oud.tekst), ts: new Date().toISOString(),
     };
   }
@@ -346,7 +357,7 @@ Antwoord ALLEEN met JSON: {"strategie":"maximaal 5 zinnen","feiten":["maximaal 1
   let onderwerp = String(k.onderwerp || r.onderwerp || '').replace(/\s+/g, ' ').trim();
   let tekst = String(k.mail || r.mail || '').trim();
   let strategie = k.strategie || r.strategie || '';
-  const fouten = vasteControle(tekst, r.taal);
+  const fouten = vasteControle(tekst, r.taal, isMolen(lead));
   if (fouten.length) {
     const h = await vraagAI(`${bronnen(lead, leads, nu, product)}
 MAIL
@@ -376,7 +387,7 @@ Antwoord ALLEEN met JSON: {"strategie":"2 zinnen Nederlands: wat wil de klant en
     strategieVan: kenmerk(onderwerp, tekst),
     versies: [{ onderwerp, tekst, ts }],
     ...(oud && oud.tekst ? { vorige: { onderwerp: oud.onderwerp, tekst: oud.tekst, ts: oud.ts } } : {}),
-    letOp: aandachtspunten(lead, leads, onderwerp, tekst, product).concat(vasteControle(tekst, r.taal)),
+    letOp: aandachtspunten(lead, leads, onderwerp, tekst, product).concat(vasteControle(tekst, r.taal, isMolen(lead))),
     ts,
   };
 }
@@ -646,7 +657,7 @@ async function archiveer() {
   }
 }
 
-module.exports = { archiveer, kenmerk, verstuurGoedgekeurde, moetVoorstel, aandachtspunten, leerContext, alleenEigenTekst, beoordeelReactie, main };
+module.exports = { vasteControle, isMolen, strategieVerouderd, CONTROLE, archiveer, kenmerk, verstuurGoedgekeurde, moetVoorstel, aandachtspunten, leerContext, alleenEigenTekst, beoordeelReactie, main };
 
 if (require.main === module) {
   ({ verstuur: verstuurGoedgekeurde, archiveer }[process.argv[2]] || main)().catch((err) => {

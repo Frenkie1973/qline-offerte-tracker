@@ -52,6 +52,17 @@ jobs:
           MS_CLIENT_SECRET: ${{ secrets.MS_CLIENT_SECRET }}
           FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
         run: node scripts/mailbot.js
+      # Staat uit tot de variabele ARCHIEF_MAP is ingesteld (Settings > Secrets
+      # and variables > Actions > Variables). Map onder Postvak IN van store@.
+      - name: Beantwoorde aanvragen archiveren
+        if: ${{ always() && !inputs.proef }}
+        env:
+          MS_TENANT_ID: ${{ secrets.MS_TENANT_ID }}
+          MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
+          MS_CLIENT_SECRET: ${{ secrets.MS_CLIENT_SECRET }}
+          FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
+          ARCHIEF_MAP: ${{ vars.ARCHIEF_MAP }}
+        run: node scripts/eersteAntwoord.js archiveer
       # Zet antwoordvoorstellen klaar in de tracker. Verstuurt niets.
       - name: Eerste antwoord voorbereiden
         if: always()

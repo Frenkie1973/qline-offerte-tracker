@@ -221,7 +221,7 @@ async function fetchSentMessages(token, sinceISO) {
   for (const mailbox of SENT_MAILBOXES) {
     const url = `https://graph.microsoft.com/v1.0/users/${mailbox}/mailFolders/sentitems/messages?$filter=${filter}&$select=${select}&$orderby=sentDateTime asc&$top=100`;
     try {
-      alle.push(...(await graphGetAll(url, token)));
+      alle.push(...(await graphGetAll(url, token)).map((x) => ({ ...x, vanMailbox: mailbox })));
     } catch (e) {
       console.error(`Verzonden mail ophalen mislukt voor ${mailbox}: ${e.message}`);
     }
@@ -587,6 +587,13 @@ async function main() {
     if (!doelLead) continue;
 
     const key = mailKey(sm);
+    // Door de tracker verstuurd: terugvinden in Verzonden items van store@ is
+    // de bevestiging.
+    const via = doelLead.eersteAntwoord;
+    if (via && via.status === 'verstuurd' && via.viaTracker && !via.bevestigd && sm.vanMailbox === MAILBOX
+      && Date.parse(sm.sentDateTime) >= Date.parse(via.verstuurdOp) - 5 * 60 * 1000 && sm.subject === via.onderwerp) {
+      zetVeld(doelLead, 'eersteAntwoord', { ...via, bevestigd: sm.sentDateTime, ts: new Date().toISOString() });
+    }
     const verzonden = new Date(sm.sentDateTime);
     const datum = nlDatum(verzonden);
     const tijd = nlTijd(verzonden);

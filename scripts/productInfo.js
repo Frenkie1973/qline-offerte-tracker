@@ -62,6 +62,21 @@ function productnaam(lead) {
   return decodeer(m ? m[1] : lead.onderwerp || '').trim();
 }
 
+// Bij omheiningen noemt het formulier de maat van de molen of overkapping, niet
+// de naam van de omheining. Dan telt alleen de maat. Bij de Basic hoort een
+// ring die iets groter is dan de molen.
+const maatVan = (s) => { const m = String(s).match(/(\d+(?:[.,]\d+)?)\s*(?:meter|mtr|m\b)/i); return m ? Number(m[1].replace(',', '.')) : null; };
+const BASIC_RING = { 15.2: 15.8, 18: 18.6 };
+function variantOpMaat(item, rest) {
+  if (!/omheining|zaun|umz(ä|ae)unung|fenc/i.test(item.titel)) return null;
+  let maat = maatVan(rest);
+  if (!maat) return null;
+  if (/basic/i.test(item.titel)) maat = BASIC_RING[maat] || maat;
+  const v = (item.varianten || []).filter((x) => maatVan(x.naam) === maat);
+  const ring = v.filter((x) => !/planken|bretter|planks|boards|band|tape/i.test(x.naam));
+  return ring.length === 1 ? ring[0] : null;
+}
+
 function zoekInIndex(items, naam) {
   const n = norm(naam);
   if (!n) return null;
@@ -70,7 +85,7 @@ function zoekInIndex(items, naam) {
     const t = norm(it.titel);
     if (!t || !(n === t || n.startsWith(`${t} `))) continue;
     const rest = n.slice(t.length).trim();
-    const v = (it.varianten || []).find((x) => norm(x.naam) === rest);
+    const v = (it.varianten || []).find((x) => norm(x.naam) === rest) || variantOpMaat(it, naam.slice(naam.lastIndexOf(' - ') + 3));
     const score = t.length + (v ? 1000 : 0);
     if (!beste || score > beste.score) beste = { score, item: it, variant: v || null };
   }

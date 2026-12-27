@@ -72,7 +72,7 @@ const VAKKENNIS = [
   { bij: /dome|passage|(ü|ue)berdachung|overkapping|cover/i, niet: /omheining|umz(ä|ae)unung|fencing/i, regels: ['Vraag of er al een fundering ligt, want dat bepaalt de omvang van de offerte.', 'Een bijpassende longeeromheining kan in dezelfde offerte.'] },
   { bij: /rain\s*train|beregening|beregnung|irrigation/i, regels: ['Vraag of er al een pomp is of dat wij die meeleveren, en of de klant zelf monteert.'] },
   { bij: /zoutbad|equine\s*spa|salt/i, regels: ['Vraag voor hoeveel paarden het bad is en of er al een plek is, binnen of buiten.'] },
-  { bij: /solarium/i, regels: ['Een elektrische lift is een optie om te noemen, tenzij die al in de gekozen variant zit.'] },
+  { bij: /solarium/i, regels: ['Noem een lift, afstandsbediening of andere optie alleen als de productgegevens die voor precies deze variant bevestigen.'] },
 ];
 function vakkennisVoor(lead) {
   const o = productnaam(lead);
@@ -90,7 +90,18 @@ function moetVoorstel(lead, nu) {
   if (!email || email.endsWith('@q-line.com')) return false;
   if (leeftijdDagen(lead, nu) > MAX_DAGEN_OUD) return false;
   const ea = lead.eersteAntwoord;
-  return !ea || (['concept', 'route'].includes(ea.status) && (ea.gen !== GENERATIE || HERSCHRIJF.has(String(lead.aanvraagnr || lead.id))));
+  return !ea || (['concept', 'route'].includes(ea.status) && (ea.gen !== GENERATIE || HERSCHRIJF.has(String(lead.aanvraagnr || lead.id)) || strategieVerouderd(ea)));
+}
+// Kenmerk van de tekst waar strategie en waarschuwingen bij horen. Zelfde
+// functie als eaKenmerk() in index.html.
+function kenmerk(onderwerp, tekst) {
+  let h = 5381;
+  const t = `${onderwerp || ''}\n${tekst || ''}`;
+  for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+function strategieVerouderd(ea) {
+  return !!ea.tekst && ea.strategieVan !== kenmerk(ea.onderwerp, ea.tekst);
 }
 // Heeft Frank of Jennifer de tekst zelf aangepast? Dan blijft die letterlijk staan.
 function isGecorrigeerd(ea) {
@@ -300,7 +311,7 @@ async function maakVoorstel(lead, leads, nu, product) {
   const vast = vasteRoute(lead, leads);
 
   const herschrijf = HERSCHRIJF.has(String(lead.aanvraagnr || lead.id));
-  if (isGecorrigeerd(oud) && !herschrijf) {
+  if ((isGecorrigeerd(oud) || (oud && oud.gen === GENERATIE && oud.tekst)) && !herschrijf) {
     // Tekst van Frank of Jennifer: letterlijk bewaren, alleen de strategie bijwerken.
     const r = await vraagAI(`${bronnen(lead, leads, nu, product)}
 Deze mail is door een mens gecontroleerd en ligt vast:
@@ -309,11 +320,15 @@ ${oud.tekst}
 
 Beschrijf in 2 zinnen Nederlands wat deze klant wil en wat deze mail precies doet. Kies ook de route: offreren, kwalificeren, techniek, service, dealer of bestaand. Geef maximaal 10 korte productgegevens van deze variant.
 Antwoord ALLEEN met JSON: {"route":"...","strategie":"...","feiten":["..."]}`, 900);
-    const route = vast || r.route || oud.route || '';
+    // Alleen bij nieuwe schrijfregels mag de route wijzigen. Tekst, status en
+    // de controle van Jennifer blijven anders zoals ze zijn.
+    const nieuweRegels = oud.gen !== GENERATIE;
+    const route = nieuweRegels ? vast || r.route || oud.route || '' : oud.route;
     return {
       ...oud, ...basis, route, strategie: r.strategie || '', feiten: (r.feiten || []).slice(0, 10),
-      status: VERKOOPROUTES.includes(route) ? 'concept' : 'route',
-      letOp: aandachtspunten(lead, leads, oud.onderwerp, oud.tekst, product), ts: new Date().toISOString(),
+      status: nieuweRegels ? (VERKOOPROUTES.includes(route) ? 'concept' : 'route') : oud.status,
+      letOp: aandachtspunten(lead, leads, oud.onderwerp, oud.tekst, product).concat(vasteControle(oud.tekst, oud.taal)),
+      strategieVan: kenmerk(oud.onderwerp, oud.tekst), ts: new Date().toISOString(),
     };
   }
 
@@ -358,6 +373,7 @@ Antwoord ALLEEN met JSON: {"strategie":"2 zinnen Nederlands: wat wil de klant en
     feiten: (r.feiten || []).slice(0, 10),
     onderwerp,
     tekst,
+    strategieVan: kenmerk(onderwerp, tekst),
     versies: [{ onderwerp, tekst, ts }],
     ...(oud && oud.tekst ? { vorige: { onderwerp: oud.onderwerp, tekst: oud.tekst, ts: oud.ts } } : {}),
     letOp: aandachtspunten(lead, leads, onderwerp, tekst, product).concat(vasteControle(tekst, r.taal)),
@@ -577,12 +593,12 @@ async function verstuurGoedgekeurde() {
       console.error(e.message);
     }
     if (res && res.ok) {
-      await zetEersteAntwoord(lead.id, { status: 'verstuurd', definitief: ea.tekst.trim(), verstuurdOp: new Date().toISOString(), fout: null });
+      await zetEersteAntwoord(lead.id, { status: 'verstuurd', viaTracker: true, definitief: ea.tekst.trim(), verstuurdOp: new Date().toISOString(), fout: null });
       verstuurd++;
     } else if (res && res.status >= 400 && res.status < 500) {
       // Zeker niet verstuurd: vastlegging weghalen, zodat het opnieuw kan.
       await fetch(fbUrl(`eersteAntwoordLog/${encodeURIComponent(lead.id)}`), { method: 'DELETE' });
-      await terug(res.status === 403 ? 'De tracker mag nog niet mailen vanaf store@. Dat moet je Microsoft-beheerder aanzetten.' : `Microsoft weigerde de mail (fout ${res.status}).`);
+      await terug(res.status === 403 ? 'De tracker mag nog niet mailen vanaf store@. Dat moet je Microsoft-beheerder aanzetten. Tot die tijd kan Jennifer deze mail in jouw opdracht vanaf store@ versturen.' : `Microsoft weigerde de mail (fout ${res.status}).`);
     } else {
       await zetEersteAntwoord(lead.id, { status: 'controleren', fout: 'Niet zeker of deze mail weg is. Kijk in Verzonden items van store@.' });
     }
@@ -592,10 +608,48 @@ async function verstuurGoedgekeurde() {
   if (verstuurd) await new Promise((r) => setTimeout(r, 10000));
 }
 
-module.exports = { verstuurGoedgekeurde, moetVoorstel, aandachtspunten, leerContext, alleenEigenTekst, beoordeelReactie, main };
+// ---------- Archiveren, pas na bevestigde verzending ----------
+// Verplaatst precies de originele aanvraag binnen store@ naar ARCHIEF_MAP
+// (repository variable, submap van Postvak IN). Zonder variabele gebeurt er
+// niets. Een fout hier leidt nooit tot opnieuw versturen.
+async function archiveer() {
+  const map = String(process.env.ARCHIEF_MAP || '').trim();
+  if (!map) { console.log('Archiveren staat uit.'); return; }
+  const klaar = (await leesLeads()).filter((l) => l && l.id && l.aanvraagnr && l.eersteAntwoord
+    && l.eersteAntwoord.status === 'verstuurd' && l.eersteAntwoord.bevestigd && l.eersteAntwoord.viaTracker && l.eersteAntwoord.archief !== 'ok').slice(0, MAX_PER_RUN);
+  if (!klaar.length) return;
+  const token = await getToken();
+  const kop = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const basis = `https://graph.microsoft.com/v1.0/users/${MAILBOX}`;
+  const lees = async (url) => {
+    const r = await fetch(url, { headers: kop });
+    if (!r.ok) throw new Error(`Microsoft gaf fout ${r.status}`);
+    return (await r.json()).value || [];
+  };
+  for (const lead of klaar) {
+    let archief = 'ok';
+    try {
+      const mappen = await lees(`${basis}/mailFolders/inbox/childFolders?$filter=${encodeURIComponent(`displayName eq '${map.replace(/'/g, "''")}'`)}`);
+      if (mappen.length !== 1) throw new Error(`Map "${map}" niet gevonden in store@`);
+      const mailId = (lead.mailIds || [])[0];
+      if (!mailId) throw new Error('Bericht-ID van de aanvraag onbekend');
+      const mails = await lees(`${basis}/mailFolders/inbox/messages?$filter=${encodeURIComponent(`internetMessageId eq '${mailId.replace(/'/g, "''")}'`)}&$select=id,body`);
+      if (mails.length !== 1) throw new Error('Originele aanvraag niet in Postvak IN gevonden');
+      if (!String(mails[0].body?.content || '').includes(String(lead.aanvraagnr))) throw new Error('Referentienummer komt niet overeen');
+      const r = await fetch(`${basis}/messages/${mails[0].id}/move`, { method: 'POST', headers: kop, body: JSON.stringify({ destinationId: mappen[0].id }) });
+      if (!r.ok) throw new Error(r.status === 403 ? 'geen recht om mail te verplaatsen' : `Microsoft gaf fout ${r.status}`);
+    } catch (e) {
+      archief = `Verzonden, archivering nog niet gelukt: ${e.message}.`;
+      console.error(`Aanvraag ${lead.aanvraagnr}: ${archief}`);
+    }
+    if (archief !== lead.eersteAntwoord.archief) await zetEersteAntwoord(lead.id, { archief });
+  }
+}
+
+module.exports = { archiveer, kenmerk, verstuurGoedgekeurde, moetVoorstel, aandachtspunten, leerContext, alleenEigenTekst, beoordeelReactie, main };
 
 if (require.main === module) {
-  (process.argv[2] === 'verstuur' ? verstuurGoedgekeurde : main)().catch((err) => {
+  ({ verstuur: verstuurGoedgekeurde, archiveer }[process.argv[2]] || main)().catch((err) => {
     console.error(err);
     process.exit(1);
   });

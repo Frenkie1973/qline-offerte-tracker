@@ -16,7 +16,12 @@ concurrency:
 on:
   schedule:
     - cron: '7 * * * *'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      proef:
+        description: 'Proef: alleen voorstellen testen, niets wijzigen bij de leads'
+        type: boolean
+        default: false
 
 jobs:
   process-mailbox:
@@ -28,6 +33,7 @@ jobs:
           node-version: '20'
       # Verstuurt alleen mails waar in de tracker op "Verstuur" is getikt.
       - name: Goedgekeurde eerste antwoorden versturen
+        if: ${{ !inputs.proef }}
         env:
           MS_TENANT_ID: ${{ secrets.MS_TENANT_ID }}
           MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
@@ -35,7 +41,7 @@ jobs:
           FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
         run: node scripts/eersteAntwoord.js verstuur
       - name: Verwerk nieuwe mails (sales)
-        if: always()
+        if: ${{ always() && !inputs.proef }}
         env:
           MS_TENANT_ID: ${{ secrets.MS_TENANT_ID }}
           MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
@@ -47,9 +53,10 @@ jobs:
         if: always()
         env:
           FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
+          PROEF: ${{ inputs.proef && '1' || '' }}
         run: node scripts/eersteAntwoord.js
       - name: Verwerk nieuwe support-mails
-        if: always()
+        if: ${{ always() && !inputs.proef }}
         env:
           MS_TENANT_ID: ${{ secrets.MS_TENANT_ID }}
           MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}

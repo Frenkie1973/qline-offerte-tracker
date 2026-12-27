@@ -3801,8 +3801,8 @@ direct_offreren:{t:'✅ Direct offreren',k:'#1a5c3a'},
 eerst_kwalificeren:{t:'❓ Eerst kwalificeren',k:'#c9820a'},
 technische_beoordeling:{t:'🔧 Eerst technische beoordeling',k:'#1a3a6c'}
 };
-async function vraagAI(prompt,maxTokens){
-const res=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:maxTokens||1200,messages:[{role:'user',content:prompt}]})});
+async function vraagAI(prompt,maxTokens,model){
+const res=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:model||'claude-sonnet-4-6',max_tokens:maxTokens||1200,messages:[{role:'user',content:prompt}]})});
 if(!res.ok)throw new Error('AI-proxy gaf '+res.status);
 const data=await res.json();
 const tekst=(data.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('\n').trim();
@@ -4033,7 +4033,7 @@ ${opdracht}
 
 Geeft Frank een volledige mailtekst, neem die dan letterlijk over. Verander anders alleen wat nodig is en laat de rest staan. Vat zijn opmerking op als uitleg van een vakman: verwerk de bedoeling, niet de woorden. Beschrijf in "strategie" in 2 zinnen Nederlands wat de klant wil en wat de nieuwe mail doet. Houd de taal van de mail aan, tenzij Frank iets anders vraagt. Verzin geen prijzen, kortingen, levertijden, garanties, technische gegevens of toezeggingen die Frank niet noemt.
 
-Antwoord ALLEEN met JSON: {"strategie":"...","onderwerp":"...","mail":"..."}`,1800));
+Antwoord ALLEEN met JSON: {"strategie":"...","onderwerp":"...","mail":"..."}`,8000,'claude-sonnet-5-6'));
 if(!r.mail)throw new Error('Geen tekst ontvangen');
 const doel=deals.find(x=>x.id===id);
 if(!doel||!doel.eersteAntwoord)return;

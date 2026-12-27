@@ -250,16 +250,18 @@ Is het concept al goed, geef het dan ongewijzigd terug.
 Antwoord ALLEEN met JSON: {"strategie":"...","onderwerp":"...","mail":"..."}`;
 }
 
+// Het nieuwere model denkt eerst na en dat telt mee in max_tokens: vandaar de
+// ruime marge in vraagAI. Lukt het niet, dan volgt het oudere model.
 const MODELLEN = ['claude-sonnet-5-6', 'claude-sonnet-4-6'];
 let gebruiktModel = '';
 
 async function vraagAI(prompt, maxTokens) {
   let laatste = null;
-  for (const model of gebruiktModel ? [gebruiktModel, gebruiktModel] : MODELLEN) {
+  for (const model of [MODELLEN[0], MODELLEN[0], MODELLEN[1]]) {
     const res = await fetch(AI_PROXY_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] }),
+      body: JSON.stringify({ model, max_tokens: maxTokens + 6000, messages: [{ role: 'user', content: prompt }] }),
     });
     if (!res.ok) { laatste = new Error(`AI-proxy gaf ${res.status} (${model})`); continue; }
     const data = await res.json();
@@ -269,7 +271,7 @@ async function vraagAI(prompt, maxTokens) {
     if (a < 0 || b < a) { laatste = new Error('AI gaf geen geldig antwoord'); continue; }
     let uit;
     try { uit = JSON.parse(tekst.slice(a, b + 1)); } catch (e) { laatste = e; continue; }
-    if (!gebruiktModel) console.log(`AI-model: ${model}`);
+    if (gebruiktModel !== model) console.log(`AI-model: ${model}`);
     gebruiktModel = model;
     return uit;
   }
@@ -441,7 +443,7 @@ async function main() {
       }
       const v = await maakVoorstel(lead, leads, nu, product);
       voorstellen.set(lead.id, { basis: (lead.eersteAntwoord || {}).ts || '', v });
-      console.log(`${lead.aanvraagnr || lead.id}: route ${v.route}, product ${product ? 'gevonden' : 'niet gevonden'}${isGecorrigeerd(lead.eersteAntwoord) ? ', eigen tekst behouden' : ''}`);
+      console.log(`${lead.aanvraagnr || lead.id}: route ${v.route}, product ${product ? 'gevonden' : 'niet gevonden'}${isGecorrigeerd(lead.eersteAntwoord) && !v.vorige ? ', eigen tekst behouden' : ''}`);
     } catch (e) {
       console.error(`Voorstel mislukt voor aanvraag ${lead.aanvraagnr || lead.id}: ${e.message}`);
     }

@@ -22,6 +22,10 @@ on:
         description: 'Proef: alleen voorstellen testen, niets wijzigen bij de leads'
         type: boolean
         default: false
+      herschrijf:
+        description: 'Referentienummers die opnieuw geschreven moeten worden'
+        type: string
+        default: ''
 
 jobs:
   process-mailbox:
@@ -54,6 +58,7 @@ jobs:
         env:
           FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
           PROEF: ${{ inputs.proef && '1' || '' }}
+          HERSCHRIJF: ${{ inputs.herschrijf }}
         run: node scripts/eersteAntwoord.js
       - name: Verwerk nieuwe support-mails
         if: ${{ always() && !inputs.proef }}

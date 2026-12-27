@@ -52,6 +52,9 @@ function voorkeurContact(lead) {
 // blijven letterlijk staan.
 const GENERATIE = 2;
 
+// Referenties die op verzoek helemaal opnieuw geschreven worden (handmatige run).
+const HERSCHRIJF = new Set(String(process.env.HERSCHRIJF || '').split(/[\s,]+/).filter(Boolean));
+
 // Vakkennis van Frank, uit zijn eigen correcties en eerdere mails. Dit gaat
 // boven de website en boven wat de AI denkt te weten.
 const VAKKENNIS = [
@@ -87,7 +90,7 @@ function moetVoorstel(lead, nu) {
   if (!email || email.endsWith('@q-line.com')) return false;
   if (leeftijdDagen(lead, nu) > MAX_DAGEN_OUD) return false;
   const ea = lead.eersteAntwoord;
-  return !ea || (['concept', 'route'].includes(ea.status) && ea.gen !== GENERATIE);
+  return !ea || (['concept', 'route'].includes(ea.status) && (ea.gen !== GENERATIE || HERSCHRIJF.has(String(lead.aanvraagnr || lead.id))));
 }
 // Heeft Frank of Jennifer de tekst zelf aangepast? Dan blijft die letterlijk staan.
 function isGecorrigeerd(ea) {
@@ -259,7 +262,8 @@ async function maakVoorstel(lead, leads, nu, product) {
   };
   const vast = vasteRoute(lead, leads);
 
-  if (isGecorrigeerd(oud)) {
+  const herschrijf = HERSCHRIJF.has(String(lead.aanvraagnr || lead.id));
+  if (isGecorrigeerd(oud) && !herschrijf) {
     // Tekst van Frank of Jennifer: letterlijk bewaren, alleen de strategie bijwerken.
     const r = await vraagAI(`${bronnen(lead, leads, nu, product)}
 Deze mail is door een mens gecontroleerd en ligt vast:
@@ -294,6 +298,7 @@ Antwoord ALLEEN met JSON: {"route":"...","strategie":"...","feiten":["..."]}`, 9
     onderwerp,
     tekst,
     versies: [{ onderwerp, tekst, ts }],
+    ...(oud && oud.tekst ? { vorige: { onderwerp: oud.onderwerp, tekst: oud.tekst, ts: oud.ts } } : {}),
     letOp: aandachtspunten(lead, leads, onderwerp, tekst, product),
     ts,
   };

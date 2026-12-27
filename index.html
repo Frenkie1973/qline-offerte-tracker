@@ -3883,14 +3883,17 @@ el.style.display='block';
 // ===================================================================
 const EA_LABEL={
 concept:{t:'✉ Antwoord klaar voor jou',k:'#c9820a'},
+akkoord:{t:'⏳ Wordt verstuurd',k:'#1a3a6c'},
+controleren:{t:'⚠ Controleer of deze mail weg is',k:'#c0392b'},
 geopend:{t:'📤 Geopend in mailprogramma',k:'#1a3a6c'},
 verstuurd:{t:'✅ Eerste antwoord verstuurd',k:'#1a5c3a'},
 geen_mail:{t:'🚫 Waarschijnlijk geen echte aanvraag',k:'#777'}
 };
+function eaLabel(ea){if(!ea)return null;return ea.fout&&ea.status==='concept'?{t:'❌ Niet verstuurd',k:'#c0392b'}:EA_LABEL[ea.status];}
 const EA_ROUTE={offreren:'Direct offreren',kwalificeren:'Eerst kwalificeren',techniek:'Eerst technisch bekijken',service:'Servicevraag'};
 const KLASSE_KLEUR={A:'#1a5c3a',B:'#c9820a',C:'#777'};
 function eaTag(d){
-const l=d.eersteAntwoord&&EA_LABEL[d.eersteAntwoord.status];
+const l=eaLabel(d.eersteAntwoord);
 let h='';
 if(l&&['nieuw','contact'].includes(d.status))h+=`<div style="font-size:13px;font-weight:700;color:${l.k};margin-bottom:6px">${l.t}</div>`;
 if(d.klasse)h+=`<div style="font-size:13px;font-weight:700;color:${KLASSE_KLEUR[d.klasse.k]||'#777'};margin-bottom:6px">Klasse ${esc(d.klasse.k)}</div>`;
@@ -3911,21 +3914,26 @@ return uit;
 function toonEersteAntwoord(d){
 const el=document.getElementById('eaBlok');
 if(!el)return false;
-const ea=d.eersteAntwoord,l=ea&&EA_LABEL[ea.status];
+const ea=d.eersteAntwoord,l=eaLabel(ea);
 if(!l&&!d.klasse){el.style.display='none';el.innerHTML='';return false;}
 let h='';
 if(d.klasse)h+=`<div style="margin-bottom:12px"><b style="color:${KLASSE_KLEUR[d.klasse.k]||'#777'}">Klasse ${esc(d.klasse.k)}</b> · ${esc(d.klasse.reden)}<br><b>Volgende stap:</b> ${esc(d.klasse.vervolg)}</div>`;
 if(l){
 h+=`<div style="font-weight:700;font-size:16px;color:${l.k};margin-bottom:6px">${l.t}</div>`;
+if(ea.fout)h+=`<div style="color:#c0392b;font-weight:600;margin-bottom:6px">${esc(ea.fout)}</div>`;
 if(EA_ROUTE[ea.route])h+=`<div><b>Advies:</b> ${EA_ROUTE[ea.route]}</div>`;
 if(ea.strategie)h+=`<div><b>Strategie:</b> ${esc(ea.strategie)}</div>`;
 (ea.letOp||[]).forEach(p=>{h+=`<div style="color:#c0392b">⚠ ${esc(p)}</div>`;});
-if(ea.status==='verstuurd')h+=`<div style="white-space:pre-wrap;margin-top:10px;padding:10px;background:#fff;border-radius:8px">${esc(ea.definitief)}</div>`;
+if(['verstuurd','akkoord','controleren'].includes(ea.status)){
+h+=`<div style="white-space:pre-wrap;margin-top:10px;padding:10px;background:#fff;border-radius:8px">${esc(ea.definitief||ea.tekst)}</div>`;
+if(ea.status==='akkoord')h+=`<button class="btn" style="padding:14px 16px;font-size:15px;margin-top:10px" onclick="eaHerstart()">🔄 Duurt het lang? Probeer opnieuw</button>`;
+}
 else if(ea.tekst){
 const gr='style="padding:14px 16px;font-size:15px;margin:0 8px 8px 0"';
 h+=`<div class="ff" style="margin-top:12px"><label>Onderwerp</label><input id="eaOnderwerp" type="text" style="width:100%;box-sizing:border-box"></div>
 <textarea id="eaTekst" rows="13" style="width:100%;font-family:inherit;font-size:15px;line-height:1.5;padding:10px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box;margin-bottom:10px"></textarea>
-<button class="btn btn-p" ${gr} onclick="eaOpenMail()">📧 Goed, open in mail</button><button class="btn" ${gr} onclick="eaKopieer(this)">📋 Kopieer</button>
+<button class="btn btn-p" ${gr} id="eaVerstuurBtn" onclick="eaVerstuur()">📨 Verstuur</button><button class="btn" ${gr} onclick="eaOpenMail()">📧 Open in mail</button><button class="btn" ${gr} onclick="eaKopieer(this)">📋 Kopieer</button>
+<div style="font-size:12px;color:var(--hint);margin-bottom:8px">Verstuur mailt direct vanaf store@q-line.com. Adres en telefoonnummer komen er vanzelf onder.</div>
 <div class="ff" style="margin-top:8px"><label>Laten aanpassen: wat moet er anders?</label><textarea id="eaOpdracht" rows="2" style="font-size:15px" placeholder="Bijv. korter, en vraag of ze langs willen komen in Geesteren"></textarea></div>
 <label style="display:flex;align-items:center;gap:10px;font-size:15px;margin-bottom:10px;cursor:pointer"><input type="checkbox" id="eaAltijd" style="width:22px;height:22px"> Voortaan altijd zo doen</label>
 <button class="btn" ${gr} id="eaPasAanBtn" onclick="eaPasAan()">✨ Pas aan</button>`;
@@ -3942,10 +3950,10 @@ const oud=document.getElementById('aiEersteContactBlok');
 if(l&&ea.status!=='geen_mail'){if(oud)oud.style.display='none';return true;}
 return false;
 }
-function eaBewaar(d,extra){
+function eaBewaar(d,extra,zonderSync){
 const o=document.getElementById('eaOnderwerp'),t=document.getElementById('eaTekst');
 d.eersteAntwoord=Object.assign({},d.eersteAntwoord,{onderwerp:o.value.trim(),tekst:t.value.trim()},extra||{},{ts:new Date().toISOString()});
-save();
+if(!zonderSync)save();
 }
 async function eaPasAan(){
 const d=deals.find(x=>x.id===editId);
@@ -4009,6 +4017,29 @@ if(d.status==='nieuw')d.status='contact';
 save();render();
 window.location.href=`mailto:${encodeURIComponent(d.email)}?subject=${encodeURIComponent(d.eersteAntwoord.onderwerp)}&body=${encodeURIComponent(d.eersteAntwoord.tekst)}`;
 setTimeout(()=>vraagOpvolgDatum(d.id),400);
+}
+// Direct versturen: legt je akkoord vast en start de mailbot, die de mail
+// vanaf store@ verstuurt. De status komt vanzelf terug bij de lead.
+async function eaVerstuur(){
+const d=deals.find(x=>x.id===editId);
+if(!d)return;
+if(!d.email){alert('Geen e-mailadres bekend voor deze klant. Vul dat eerst in.');return}
+if(!document.getElementById('eaOnderwerp').value.trim()||!document.getElementById('eaTekst').value.trim()){alert('Onderwerp of tekst is leeg.');return}
+if(!confirm(`Deze mail nu versturen naar ${d.klant} (${d.email})?`))return;
+const btn=document.getElementById('eaVerstuurBtn');
+btn.disabled=true;btn.textContent='📨 Bezig...';
+eaBewaar(d,{status:'akkoord',akkoordAan:d.email,fout:null},true);
+await fbSave(deals);
+render();
+const gestart=await eaStartMailbot();
+if(!gestart)alert('Je akkoord is bewaard, maar versturen kon niet direct starten. De mail gaat mee met de volgende ronde van de mailbot.');
+vraagOpvolgDatum(d.id);
+}
+async function eaStartMailbot(){
+try{const r=await fetch(AI_URL+'/trigger-mailbot',{method:'POST'});return r.ok;}catch(e){return false;}
+}
+async function eaHerstart(){
+alert(await eaStartMailbot()?'Gestart. Kijk over een minuut nog eens.':'Starten lukt nu niet. Probeer het later nog eens.');
 }
 function eaKopieer(btn){
 const d=deals.find(x=>x.id===editId);
@@ -4146,7 +4177,7 @@ ${knop(3,'3 dagen')}${knop(7,'1 week')}${knop(14,'2 weken')}${knop(30,'1 maand')
 <span style="font-size:14px;color:var(--muted)">dagen</span>
 <button class="btn" onclick="zetOpvolgDatum('${id}',parseInt(document.getElementById('fu-eigen2').value)||0)">OK</button>
 </div>
-<div style="font-size:12px;color:var(--hint);margin-bottom:12px">De mail zelf wordt automatisch gelogd zodra de mailbot je Verzonden items heeft gelezen.</div>
+<div style="font-size:12px;color:var(--hint);margin-bottom:12px">De mail zelf komt vanzelf bij deze lead te staan.</div>
 <div class="mfoot"><button class="btn" onclick="zetOpvolgDatum('${id}',0)">Geen reminder</button></div>`;
 document.getElementById('mo').classList.add('open');
 }

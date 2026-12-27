@@ -605,9 +605,9 @@ async function main() {
     // Eerste antwoord verstuurd: bewaar wat Frank er echt van maakte, zodat
     // volgende voorstellen daarvan leren.
     const ea = doelLead.eersteAntwoord;
-    if (ea && ['concept', 'geopend'].includes(ea.status) && sm.sentDateTime > ea.versies[0].ts) {
+    if (ea && ['concept', 'geopend', 'akkoord', 'controleren'].includes(ea.status) && sm.sentDateTime > ea.versies[0].ts) {
       zetVeld(doelLead, 'eersteAntwoord', {
-        ...ea, status: 'verstuurd', definitief: alleenEigenTekst(sentBodyText), verstuurdOp: sm.sentDateTime, ts: new Date().toISOString(),
+        ...ea, status: 'verstuurd', definitief: alleenEigenTekst(sentBodyText), verstuurdOp: sm.sentDateTime, fout: null, ts: new Date().toISOString(),
       });
       if (doelLead.status === 'nieuw') zetVeld(doelLead, 'status', 'contact');
     }

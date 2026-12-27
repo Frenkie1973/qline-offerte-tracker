@@ -26,7 +26,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      # Verstuurt alleen mails waar in de tracker op "Verstuur" is getikt.
+      - name: Goedgekeurde eerste antwoorden versturen
+        env:
+          MS_TENANT_ID: ${{ secrets.MS_TENANT_ID }}
+          MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
+          MS_CLIENT_SECRET: ${{ secrets.MS_CLIENT_SECRET }}
+          FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
+        run: node scripts/eersteAntwoord.js verstuur
       - name: Verwerk nieuwe mails (sales)
+        if: always()
         env:
           MS_TENANT_ID: ${{ secrets.MS_TENANT_ID }}
           MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
@@ -35,6 +44,7 @@ jobs:
         run: node scripts/mailbot.js
       # Zet antwoordvoorstellen klaar in de tracker. Verstuurt niets.
       - name: Eerste antwoord voorbereiden
+        if: always()
         env:
           FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
         run: node scripts/eersteAntwoord.js

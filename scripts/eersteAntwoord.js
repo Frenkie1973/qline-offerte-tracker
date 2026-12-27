@@ -1,7 +1,13 @@
 // Q-Line eerste antwoord
-// Zet bij elke nieuwe aanvraag een strategische antwoordmail klaar in de
-// tracker. Er wordt NIETS verstuurd: Frank beoordeelt, laat aanpassen en
-// verstuurt zelf vanuit de lead.
+// node scripts/eersteAntwoord.js           zet bij elke nieuwe aanvraag een
+//                                          strategische antwoordmail klaar
+// node scripts/eersteAntwoord.js verstuur  verstuurt vanaf store@ ALLEEN mails
+//                                          waar Frank in de tracker op
+//                                          "Verstuur" heeft getikt
+//
+// Tegen dubbel versturen: elke verzending wordt vooraf vastgelegd in
+// /eersteAntwoordLog en Verzonden items van beide mailboxen wordt
+// gecontroleerd. Lukt zo'n controle niet, dan gaat er niets weg.
 //
 // Leren gebeurt op basis van wat Frank echt doet:
 //   - vaste regels: aanpassingen die hij markeert met "voortaan altijd zo"
@@ -15,6 +21,10 @@ const AI_PROXY_URL = 'https://qline-ai-proxy.f-timmerhuis.workers.dev';
 const MAX_DAGEN_OUD = 30;
 const MAX_PER_RUN = 10;
 const DAG = 24 * 3600 * 1000;
+const MAILBOX = 'store@q-line.com';
+const EIGEN_MAILBOXEN = ['store@q-line.com', 'f.timmerhuis@q-line.com'];
+// Komt onder elke mail, want Outlook zet hier geen handtekening onder.
+const ADRESREGELS = '\n\nHaarbrinksweg 47, 7678 RS Geesteren (NL)\n+31 546 633 700\nwww.q-line.com';
 
 const DEALER_PRODUCT = /safety\s*wall|vitafloor|\bvm[ed]\b|zoutbad|equine\s*spa/i;
 
@@ -226,10 +236,121 @@ async function main() {
   console.log(`${voorstellen.size} antwoordvoorstel(len) klaargezet.`);
 }
 
-module.exports = { moetVoorstel, aandachtspunten, leerContext, alleenEigenTekst, beoordeelReactie, main };
+// ---------- Versturen, alleen na akkoord van Frank ----------
+
+const fbUrl = (pad) => `${FB_BASE}/${pad}.json?auth=${process.env.FIREBASE_DB_SECRET}`;
+
+async function getToken() {
+  const body = new URLSearchParams({
+    client_id: process.env.MS_CLIENT_ID,
+    client_secret: process.env.MS_CLIENT_SECRET,
+    scope: 'https://graph.microsoft.com/.default',
+    grant_type: 'client_credentials',
+  });
+  const res = await fetch(`https://login.microsoftonline.com/${process.env.MS_TENANT_ID}/oauth2/v2.0/token`, { method: 'POST', body });
+  if (!res.ok) throw new Error(`Token ophalen mislukt: ${res.status}`);
+  return (await res.json()).access_token;
+}
+
+// Is deze klant al gemaild sinds het voorstel klaarstond (door Frank of Jennifer)?
+async function alGemaild(token, email, sinds) {
+  for (const mb of EIGEN_MAILBOXEN) {
+    let url = `https://graph.microsoft.com/v1.0/users/${mb}/mailFolders/sentitems/messages?$filter=${encodeURIComponent(`sentDateTime ge ${sinds}`)}&$select=toRecipients,ccRecipients&$top=250`;
+    for (let p = 0; url; p++) {
+      if (p >= 40) throw new Error(`Te veel verzonden mail in ${mb} om te controleren.`);
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) throw new Error(`Verzonden items van ${mb} niet leesbaar: ${res.status}`);
+      const data = await res.json();
+      for (const m of data.value || []) {
+        if ([...(m.toRecipients || []), ...(m.ccRecipients || [])].some((r) => String(r.emailAddress?.address || '').toLowerCase() === email)) return true;
+      }
+      url = data['@odata.nextLink'] || null;
+    }
+  }
+  return false;
+}
+
+// Legt de verzending vast. Geeft false als die al eerder is vastgelegd.
+async function claim(id) {
+  const res = await fetch(fbUrl(`eersteAntwoordLog/${encodeURIComponent(id)}`), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'if-match': 'null_etag' },
+    body: JSON.stringify({ gestart: new Date().toISOString() }),
+  });
+  if (res.status === 412) return false;
+  if (!res.ok) throw new Error(`Verzendlogboek schrijven mislukt: ${res.status}`);
+  return true;
+}
+
+async function zetEersteAntwoord(id, velden) {
+  const vers = await leesLeads();
+  const lead = vers.find((x) => x && x.id === id);
+  if (!lead || !lead.eersteAntwoord) return;
+  lead.eersteAntwoord = { ...lead.eersteAntwoord, ...velden, ts: new Date().toISOString() };
+  if (velden.status === 'verstuurd' && lead.status === 'nieuw') lead.status = 'contact';
+  const res = await fetch(fbUrl('leads'), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vers) });
+  if (!res.ok) throw new Error(`Leads opslaan mislukt: ${res.status}`);
+}
+
+async function verstuurGoedgekeurde() {
+  for (const s of ['FIREBASE_DB_SECRET', 'MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET']) {
+    if (!process.env[s]) throw new Error(`Ontbrekend secret ${s}`);
+  }
+  const klaar = (await leesLeads()).filter((l) => l && l.id && l.eersteAntwoord && l.eersteAntwoord.status === 'akkoord').slice(0, MAX_PER_RUN);
+  if (!klaar.length) {
+    console.log('Geen goedgekeurde mails om te versturen.');
+    return;
+  }
+  const token = await getToken();
+  let verstuurd = 0;
+  for (const lead of klaar) {
+    const ea = lead.eersteAntwoord;
+    const email = eersteEmail(lead.email);
+    const terug = (fout) => zetEersteAntwoord(lead.id, { status: 'concept', fout });
+    if (!email || !ea.onderwerp || !ea.tekst) { await terug('Adres, onderwerp of tekst ontbreekt.'); continue; }
+    if (email !== eersteEmail(ea.akkoordAan)) { await terug('Het e-mailadres is na je akkoord gewijzigd.'); continue; }
+    if (await alGemaild(token, email, ((ea.versies || [])[0] || ea).ts)) { await terug('Deze klant is intussen al gemaild.'); continue; }
+    if (!(await claim(lead.id))) {
+      await zetEersteAntwoord(lead.id, { status: 'controleren', fout: 'Niet zeker of deze mail al weg is. Kijk in Verzonden items van store@.' });
+      continue;
+    }
+    let res = null;
+    try {
+      res = await fetch(`https://graph.microsoft.com/v1.0/users/${MAILBOX}/sendMail`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: {
+            subject: ea.onderwerp,
+            body: { contentType: 'Text', content: ea.tekst.trim() + ADRESREGELS },
+            toRecipients: [{ emailAddress: { address: email } }],
+          },
+          saveToSentItems: true,
+        }),
+      });
+    } catch (e) {
+      console.error(e.message);
+    }
+    if (res && res.ok) {
+      await zetEersteAntwoord(lead.id, { status: 'verstuurd', definitief: ea.tekst.trim(), verstuurdOp: new Date().toISOString(), fout: null });
+      verstuurd++;
+    } else if (res && res.status >= 400 && res.status < 500) {
+      // Zeker niet verstuurd: vastlegging weghalen, zodat het opnieuw kan.
+      await fetch(fbUrl(`eersteAntwoordLog/${encodeURIComponent(lead.id)}`), { method: 'DELETE' });
+      await terug(res.status === 403 ? 'De tracker mag nog niet mailen vanaf store@. Dat moet je Microsoft-beheerder aanzetten.' : `Microsoft weigerde de mail (fout ${res.status}).`);
+    } else {
+      await zetEersteAntwoord(lead.id, { status: 'controleren', fout: 'Niet zeker of deze mail weg is. Kijk in Verzonden items van store@.' });
+    }
+  }
+  console.log(`${verstuurd} van ${klaar.length} goedgekeurde mail(s) verstuurd.`);
+  // Even wachten, zodat mailbot.js hem hierna in Verzonden items ziet staan.
+  if (verstuurd) await new Promise((r) => setTimeout(r, 10000));
+}
+
+module.exports = { verstuurGoedgekeurde, moetVoorstel, aandachtspunten, leerContext, alleenEigenTekst, beoordeelReactie, main };
 
 if (require.main === module) {
-  main().catch((err) => {
+  (process.argv[2] === 'verstuur' ? verstuurGoedgekeurde : main)().catch((err) => {
     console.error(err);
     process.exit(1);
   });

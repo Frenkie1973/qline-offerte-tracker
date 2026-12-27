@@ -19,7 +19,7 @@ function decodeer(s) {
     .replace(/&(\w+);/g, (m, n) => naam[n] || m);
 }
 const plat = (html) => decodeer(String(html || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-const norm = (s) => decodeer(s).toLowerCase().replace(/[^a-z0-9äöüßéë]+/g, ' ').trim();
+const norm = (s) => decodeer(s).toLowerCase().replace(/([+/])/g, ' $1 ').replace(/[^a-z0-9äöüßéë+/]+/g, ' ').trim();
 
 async function haal(url) {
   const res = await fetch(url, { headers: { 'User-Agent': 'Q-Line offerte-tracker' }, signal: AbortSignal.timeout(20000) });

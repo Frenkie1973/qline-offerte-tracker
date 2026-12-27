@@ -63,7 +63,7 @@ const VAKKENNIS = [
     regels: [
       'Onze molens werken op 230V. Vraag nooit naar 400V of krachtstroom.',
       'Een molen heeft geen fundering nodig. Wel ligt er een stelconplaat of betonplaat in het midden.',
-      'De belangrijkste vragen: plaatst de klant de molen zelf of zullen wij de montage aanbieden, en wil hij er een omheining bij?',
+      'De belangrijkste vragen: plaatst de klant de molen zelf of zullen wij de montage aanbieden, en wil hij er een omheining bij? Heeft de klant de omheining al gekozen of genoemd, vraag er dan niet meer naar.',
       'Bij omheining gaat het om twee ringen: een buitenomheining om de molen heen en een binnenomheining binnen in de molen (Duits: Außenumzäunung und Innenumzäunung). Noem dit nooit een paddock.',
       'Mogelijke opties om te noemen: hoefslagberegening, automatisch smeersysteem en schrikstroom op de drijfhekken.',
     ],
@@ -133,7 +133,12 @@ function leerContext(leads, id) {
     .filter((a) => a.altijd || (a.opdracht.length < 350 && !/^vervang/i.test(a.opdracht)))
     .sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
   const vast = [...new Set(alle.filter((a) => a.altijd).map((a) => a.opdracht))].slice(0, 40);
-  const recent = [...new Set(alle.filter((a) => !a.altijd).map((a) => a.opdracht))].slice(0, 10);
+  // Losse correcties gelden alleen bij hetzelfde soort product: anders komt
+  // kennis over molens in een mail over een overkapping terecht.
+  const eigenLead = leads.find((x) => x && x.id === id);
+  const soort = eigenLead ? vakkennisVoor(eigenLead)[0] || '' : '';
+  const recent = !soort ? [] : [...new Set(leads.filter((x) => x && x.eersteAntwoord && vakkennisVoor(x)[0] === soort)
+    .flatMap((x) => (x.eersteAntwoord.aanpassingen || []).filter((a) => !a.altijd && alle.includes(a)).map((a) => a.opdracht)))].slice(0, 10);
   const verschillen = andere.map((x) => x.eersteAntwoord)
     .filter((e) => e && e.definitief && (e.versies || [])[0] && e.definitief.trim() !== e.versies[0].tekst.trim())
     .sort((a, b) => String(b.verstuurdOp).localeCompare(String(a.verstuurdOp))).slice(0, 3);
@@ -141,7 +146,7 @@ function leerContext(leads, id) {
     .sort((a, b) => String(b.eersteContact.definitiefDatum).localeCompare(String(a.eersteContact.definitiefDatum))).slice(0, 4);
   let t = '';
   if (vast.length) t += `VASTE REGELS VAN FRANK (altijd volgen):\n${vast.map((r) => `- ${r}`).join('\n')}\n\n`;
-  if (recent.length) t += `CORRECTIES DIE FRANK EERDER GAF OP ANDERE MAILS (neem de kennis en stijl over waar het product hetzelfde is):\n${recent.map((r) => `- ${r}`).join('\n')}\n\n`;
+  if (recent.length) t += `CORRECTIES DIE FRANK EERDER GAF OP MAILS OVER HETZELFDE SOORT PRODUCT:\n${recent.map((r) => `- ${r}`).join('\n')}\n\n`;
   if (verschillen.length) {
     t += `ZO VERANDERDE FRANK EERDERE VOORSTELLEN:\n${verschillen
       .map((v) => `--- Voorstel ---\n${v.versies[0].tekst.slice(0, 700)}\n--- Verstuurd ---\n${v.definitief.slice(0, 700)}`).join('\n')}\n\n`;
@@ -176,7 +181,11 @@ ${vak.length ? `VAKKENNIS VAN FRANK (gaat boven alles):\n${vak.map((r) => `- ${r
 }
 
 const FEITREGELS = `- Elk productgegeven in de mail moet letterlijk terug te vinden zijn in de vakkennis, de productgegevens of de aanvraag. Spreekt de website zichzelf tegen of hoort een gegeven bij een andere maat, laat het dan weg.
-- Noem GEEN prijzen, kortingen, levertijden, voorraad, garanties, gezondheidsclaims of toezeggingen.`;
+- Noem GEEN prijzen, kortingen, levertijden, voorraad, garanties, gezondheidsclaims of toezeggingen.
+- Geen vergelijkingen of oordelen die niet in de bronnen staan, zoals "ons goedkoopste model", "de juiste keuze" of "ideaal voor uw regio".
+- Zeg nooit dat een sneeuwlast, windgebied of afmeting voldoet op de plek van de klant. Vraagt de klant daarnaar, vraag dan welke waarde daar geldt.
+- Bij service: geen diagnose of oplossing bedenken en niet beloven dat een onderdeel leverbaar is. Vraag wat Frank nodig heeft, zoals serienummer, foto's of het bestelnummer.
+- Geen webadres of adresgegevens onder de mail.`;
 
 function maakPrompt(lead, leads, nu, product) {
   return `Je schrijft als Frank Timmerhuis, eigenaar van Q-Line Equestrian, het EERSTE antwoord op een nieuwe aanvraag. Frank is technisch vakman en verkoopt zelf. De mail moet overtuigen door deskundigheid en een concreet antwoord. Frank beoordeelt en verstuurt hem zelf.
@@ -202,8 +211,9 @@ Opbouw: korte aanhef, antwoord op wat de klant vraagt of kiest, een logische con
 ${FEITREGELS}
 - Taal van de klant: Nederlands met je, Duits met Sie, anders Engels. Is niet zeker of het een man of vrouw is, gebruik dan de voornaam in het Nederlands en de volledige naam in het Duits.
 - Schrijf zoals Frank: direct, menselijk, compact. 60 tot 130 woorden, gewone zinnen, geen lijstjes.
-- Verboden vulzinnen, in elke taal: "dat klinkt als een mooi project", "wij nemen uw wens serieus", "zodra ik dat weet", "om een passend aanbod te maken", "aarzel niet", "wij helpen u graag verder".
+- Verboden vulzinnen, in elke taal: "dat klinkt als een mooi project", "wij nemen uw wens serieus", "om een passend aanbod te maken", "aarzel niet", "wij helpen u graag verder".
 - Sluit af met een duidelijke vraag of volgende stap, daarna een groet, Frank Timmerhuis en Q-Line Equestrian.
+- In het Duits: Angebot (nooit Offerte), Montage, Umzäunung.
 - Onderwerp: het product en het referentienummer, in de taal van de klant.
 
 Bij "service", "dealer" en "bestaand": schrijf een korte, passende reactie zonder verkooppraat.
@@ -238,19 +248,41 @@ Is het concept al goed, geef het dan ongewijzigd terug.
 Antwoord ALLEEN met JSON: {"strategie":"...","onderwerp":"...","mail":"..."}`;
 }
 
+const MODELLEN = ['claude-sonnet-5-6', 'claude-sonnet-4-6'];
+let gebruiktModel = '';
+
 async function vraagAI(prompt, maxTokens) {
-  const res = await fetch(AI_PROXY_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] }),
-  });
-  if (!res.ok) throw new Error(`AI-proxy gaf ${res.status}`);
-  const data = await res.json();
-  const tekst = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
-  const a = tekst.indexOf('{');
-  const b = tekst.lastIndexOf('}');
-  if (a < 0 || b < a) throw new Error('AI gaf geen geldig antwoord');
-  return JSON.parse(tekst.slice(a, b + 1));
+  let laatste = null;
+  for (const model of gebruiktModel ? [gebruiktModel] : MODELLEN) {
+    const res = await fetch(AI_PROXY_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] }),
+    });
+    if (!res.ok) { laatste = new Error(`AI-proxy gaf ${res.status} (${model})`); continue; }
+    const data = await res.json();
+    const tekst = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+    const a = tekst.indexOf('{');
+    const b = tekst.lastIndexOf('}');
+    if (a < 0 || b < a) { laatste = new Error('AI gaf geen geldig antwoord'); continue; }
+    const uit = JSON.parse(tekst.slice(a, b + 1));
+    if (!gebruiktModel) console.log(`AI-model: ${model}`);
+    gebruiktModel = model;
+    return uit;
+  }
+  throw laatste;
+}
+
+// Harde controle in code, los van wat de AI van zijn eigen tekst vindt.
+function vasteControle(tekst, taal) {
+  const f = [];
+  if ((tekst.match(/\?/g) || []).length > 3) f.push('Er staan te veel vragen in. Houd er hooguit twee, plus eventueel of het nog speelt.');
+  if (tekst.split(/\s+/).length > 150) f.push('De mail is langer dan 150 woorden. Kort hem in.');
+  if (/https?:|www\./i.test(tekst)) f.push('Er staat een webadres in. Haal het weg.');
+  if (taal === 'de' && /offerte/i.test(tekst)) f.push('In het Duits is het Angebot, niet Offerte.');
+  if (/g(ü|ue)nstigst|goedkoopst|cheapest|richtige wahl|juiste keuze|solide wahl|ideale? (wahl|keuze|l(ö|oe)sung)/i.test(tekst)) f.push('Er staat een oordeel of vergelijking in die niet uit de bronnen komt. Haal het weg.');
+  if (/mooi project|sch(ö|oe)nes projekt|nehmen wir (gerne )?ernst|z(ö|oe)gern sie nicht|aarzel niet|do not hesitate|paddock|400\s*-?v|starkstrom|krachtstroom/i.test(tekst)) f.push('Er staat een vulzin of een begrip in dat Frank heeft afgekeurd (zoals paddock of 400V). Haal het weg.');
+  return f;
 }
 
 async function maakVoorstel(lead, leads, nu, product) {
@@ -280,11 +312,35 @@ Antwoord ALLEEN met JSON: {"route":"...","strategie":"...","feiten":["..."]}`, 9
     };
   }
 
+  if (vast === 'bellen') {
+    const b = await vraagAI(`${bronnen(lead, leads, nu, product)}
+Frank gaat deze klant bellen. Schrijf in het Nederlands een korte belvoorbereiding: wat wil de klant, wat is er eerder geweest, en welke twee of drie vragen bepalen de offerte.
+${FEITREGELS}
+Antwoord ALLEEN met JSON: {"strategie":"maximaal 5 zinnen","feiten":["maximaal 10 korte productgegevens van deze variant"]}`, 1000);
+    return { ...basis, status: 'route', route: 'bellen', strategie: b.strategie || '', feiten: (b.feiten || []).slice(0, 10), letOp: aandachtspunten(lead, leads, '', '', product), ts: new Date().toISOString() };
+  }
+
   const r = await vraagAI(maakPrompt(lead, leads, nu, product), 2000);
   if (r.route === 'geen_mail') return { ...basis, status: 'geen_mail', route: r.route, strategie: r.strategie || '', ts: new Date().toISOString() };
   const k = await vraagAI(controlePrompt(lead, leads, nu, product, r), 1600);
-  const onderwerp = String(k.onderwerp || r.onderwerp || '').replace(/\s+/g, ' ').trim();
-  const tekst = String(k.mail || r.mail || '').trim();
+  let onderwerp = String(k.onderwerp || r.onderwerp || '').replace(/\s+/g, ' ').trim();
+  let tekst = String(k.mail || r.mail || '').trim();
+  let strategie = k.strategie || r.strategie || '';
+  const fouten = vasteControle(tekst, r.taal);
+  if (fouten.length) {
+    const h = await vraagAI(`${bronnen(lead, leads, nu, product)}
+MAIL
+Onderwerp: ${onderwerp}
+${tekst}
+
+Herstel precies deze punten en laat de rest staan:
+${fouten.map((f) => `- ${f}`).join('\n')}
+${FEITREGELS}
+Antwoord ALLEEN met JSON: {"strategie":"2 zinnen Nederlands: wat wil de klant en wat doet deze mail","onderwerp":"...","mail":"..."}`, 1600);
+    onderwerp = String(h.onderwerp || onderwerp).replace(/\s+/g, ' ').trim();
+    tekst = String(h.mail || tekst).trim();
+    strategie = h.strategie || strategie;
+  }
   if (!onderwerp || tekst.length < 40) throw new Error('AI gaf een lege mail');
   const route = vast || r.route || '';
   const ts = new Date().toISOString();
@@ -292,14 +348,14 @@ Antwoord ALLEEN met JSON: {"route":"...","strategie":"...","feiten":["..."]}`, 9
     ...basis,
     status: VERKOOPROUTES.includes(route) ? 'concept' : 'route',
     route,
-    strategie: k.strategie || r.strategie || '',
+    strategie,
     taal: r.taal || '',
     feiten: (r.feiten || []).slice(0, 10),
     onderwerp,
     tekst,
     versies: [{ onderwerp, tekst, ts }],
     ...(oud && oud.tekst ? { vorige: { onderwerp: oud.onderwerp, tekst: oud.tekst, ts: oud.ts } } : {}),
-    letOp: aandachtspunten(lead, leads, onderwerp, tekst, product),
+    letOp: aandachtspunten(lead, leads, onderwerp, tekst, product).concat(vasteControle(tekst, r.taal)),
     ts,
   };
 }

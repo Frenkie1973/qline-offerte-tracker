@@ -397,6 +397,7 @@ function alleenEigenTekst(tekst) {
   return String(tekst || '')
     .split(/\n\s*(?:Van|Von|From):\s|\n-{3,}|\n_{5,}/)[0]
     .split(/\n?\s*Met vriendelijke groet, Best regards/i)[0]
+    .split(/\n?\s*Haarbrinksweg 47, 7678 RS/i)[0]
     .trim().slice(0, 1500);
 }
 

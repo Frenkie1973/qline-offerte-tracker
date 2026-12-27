@@ -615,6 +615,11 @@ async function main() {
     if (ea && ['concept', 'route', 'geopend', 'akkoord', 'controleren'].includes(ea.status) && sm.sentDateTime > ea.versies[0].ts) {
       zetVeld(doelLead, 'eersteAntwoord', {
         ...ea, status: 'verstuurd', definitief: alleenEigenTekst(sentBodyText), verstuurdOp: sm.sentDateTime, fout: null, ts: new Date().toISOString(),
+        // Via de knop in Outlook geopend en door Frank zelf verzonden: alleen
+        // bevestigd als hij in Verzonden items van store@ staat.
+        ...(ea.status !== 'geopend' ? {} : sm.vanMailbox === MAILBOX
+          ? { viaTracker: true, bevestigd: sm.sentDateTime }
+          : { fout: 'Deze mail is niet vanaf store@ verzonden, maar vanaf een ander adres.' }),
       });
       if (doelLead.status === 'nieuw') zetVeld(doelLead, 'status', 'contact');
     }

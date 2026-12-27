@@ -3895,7 +3895,7 @@ route:{t:'✋ Kies zelf de route',k:'#c0392b'},
 beantwoord:{t:'✅ Al beantwoord',k:'#1a5c3a'},
 akkoord:{t:'⏳ Wordt verstuurd',k:'#1a3a6c'},
 controleren:{t:'⚠ Controleer of deze mail weg is',k:'#c0392b'},
-geopend:{t:'📤 Geopend in mailprogramma',k:'#1a3a6c'},
+geopend:{t:'📤 Concept geopend, wacht op verzending in Outlook',k:'#1a3a6c'},
 verstuurd:{t:'✅ Eerste antwoord verstuurd',k:'#1a5c3a'},
 geen_mail:{t:'🚫 Waarschijnlijk geen echte aanvraag',k:'#777'}
 };
@@ -3936,7 +3936,8 @@ if(EA_ROUTE[ea.route])h+=`<div><b>Advies:</b> ${EA_ROUTE[ea.route]}</div>`;
 if(ea.strategie)h+=`<div><b>Strategie:</b> ${esc(ea.strategie)}</div>`;
 if(ea.product&&/^https:\/\/www\.q-line\.com\//.test(ea.product.url||''))h+=`<div><b>Product:</b> <a href="${esc(ea.product.url).replace(/"/g,'&quot;')}" target="_blank" rel="noopener">${esc(ea.product.titel)}${ea.product.variant?' · '+esc(ea.product.variant):''}</a>${ea.product.prijs?`<br><b>Prijs op de website:</b> ${esc(ea.product.prijs)} <span style="color:var(--hint)">(staat niet in de mail)</span>`:''}</div>`;
 (ea.letOp||[]).forEach(p=>{h+=`<div style="color:#c0392b">⚠ ${esc(p)}</div>`;});
-if(['verstuurd','akkoord','controleren','beantwoord'].includes(ea.status)){
+if(['verstuurd','akkoord','controleren','beantwoord','geopend'].includes(ea.status)){
+if(ea.status==='geopend')h+=`<div style="margin-top:10px;padding:10px;background:#fff;border-radius:8px">Het concept is op ${esc(eaTijd(ea.geopendOp))} geopend in Outlook en is <b>nog niet als verzonden gevonden</b>. Verzend het daar. Sloot je het venster? Kijk dan in Outlook bij store@ in de map Concepten. Na verzending zet de tracker hem vanzelf op verstuurd, bij de volgende ronde.<br><button class="btn" style="padding:14px 16px;font-size:15px;margin:10px 8px 0 0" onclick="eaStartControle(this)">🔄 Controleer of hij weg is</button><button class="btn" style="padding:14px 16px;font-size:15px;margin:10px 8px 0 0" onclick="eaTerugConcept()">↩ Niet verzonden, opnieuw klaarzetten</button></div>`;
 if(ea.status!=='beantwoord')h+=`<div style="white-space:pre-wrap;margin-top:10px;padding:10px;background:#fff;border-radius:8px">${esc(ea.definitief||ea.tekst)}</div>`;
 if(ea.status==='akkoord')h+=`<button class="btn" style="padding:14px 16px;font-size:15px;margin-top:10px" onclick="eaHerstart()">🔄 Duurt het lang? Probeer opnieuw</button>`;
 }
@@ -3944,8 +3945,8 @@ else if(ea.tekst){
 const gr='style="padding:14px 16px;font-size:15px;margin:0 8px 8px 0"';
 h+=`<div class="ff" style="margin-top:12px"><label>Onderwerp</label><input id="eaOnderwerp" type="text" style="width:100%;box-sizing:border-box"></div>
 <textarea id="eaTekst" rows="13" style="width:100%;font-family:inherit;font-size:15px;line-height:1.5;padding:10px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box;margin-bottom:10px"></textarea>
-<button class="btn btn-p" ${gr} id="eaVerstuurBtn" onclick="eaVerstuur()">📨 Verstuur</button><button class="btn" ${gr} onclick="eaConceptOpslaan(this)">💾 Concept opslaan</button><button class="btn" ${gr} onclick="eaKopieer(this)">📋 Kopieer</button>${ea.gecontroleerd?'':`<button class="btn" ${gr} onclick="eaGecontroleerd()">✔ Gecontroleerd door Jennifer</button>`}
-<div style="font-size:12px;color:var(--hint);margin-bottom:8px"><b>Afzender: store@q-line.com.</b> Eerste antwoorden gaan altijd vanaf dit adres. Je adres en telefoonnummer komen er vanzelf onder.</div>
+<button class="btn btn-p" ${gr} id="eaVerstuurBtn" onclick="eaVerstuur()">📨 Verstuur via Outlook</button><button class="btn" ${gr} onclick="eaConceptOpslaan(this)">💾 Concept opslaan</button><button class="btn" ${gr} onclick="eaKopieer(this)">📋 Kopieer</button>${ea.gecontroleerd?'':`<button class="btn" ${gr} onclick="eaGecontroleerd()">✔ Gecontroleerd door Jennifer</button>`}
+<div style="font-size:12px;color:var(--hint);margin-bottom:8px"><b>Afzender: store@q-line.com.</b> Outlook opent de mail als concept in het postvak van store@. Jij drukt daar op Verzenden. Je adres en telefoonnummer komen er vanzelf onder.</div>
 <div class="ff" style="margin-top:8px"><label>Laten aanpassen: wat moet er anders?</label><textarea id="eaOpdracht" rows="2" style="font-size:15px" placeholder="Bijv. korter, en vraag of ze langs willen komen in Geesteren"></textarea></div>
 <label style="display:flex;align-items:center;gap:10px;font-size:15px;margin-bottom:10px;cursor:pointer"><input type="checkbox" id="eaAltijd" style="width:22px;height:22px"> Voortaan altijd zo doen</label>
 <button class="btn" ${gr} id="eaPasAanBtn" onclick="eaPasAan()">✨ Pas aan</button>`;
@@ -4070,22 +4071,58 @@ save();
 const d=deals.find(x=>x.id===editId);
 if(d)toonEersteAntwoord(d);
 }
-// Direct versturen: legt je akkoord vast en start de mailbot, die de mail
-// vanaf store@ verstuurt. De status komt vanzelf terug bij de lead.
+// Opent de mail als concept in Outlook, in het postvak van store@. Frank drukt
+// daar zelf op Verzenden. Er wordt hier niets verstuurd. De mailbot zet de lead
+// op verstuurd zodra de mail in Verzonden items staat.
+const EA_ADRES='\n\nHaarbrinksweg 47, 7678 RS Geesteren (NL)\n+31 546 633 700\nwww.q-line.com';
+function eaTijd(ts){return ts?new Date(ts).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';}
+function eaAdres(d){return (String(d.email||'').match(/[^\s<>;,"']+@[^\s<>;,"']+\.[^\s<>;,"']+/)||[''])[0];}
+function eaOutlookUrl(aan,onderwerp,tekst){
+const q=x=>encodeURIComponent(x).replace(/\./g,'%2E');
+return 'https://outlook.office.com/mail/store@q-line.com/deeplink/compose?to='+q(aan)+'&subject='+q(onderwerp)+'&body='+q((tekst+EA_ADRES).replace(/\r?\n/g,'\r\n'));
+}
 async function eaVerstuur(){
 const d=deals.find(x=>x.id===editId);
-if(!d)return;
-if(!d.email){alert('Geen e-mailadres bekend voor deze klant. Vul dat eerst in.');return}
-if(!document.getElementById('eaOnderwerp').value.trim()||!document.getElementById('eaTekst').value.trim()){alert('Onderwerp of tekst is leeg.');return}
-if(!confirm(`Versturen vanaf store@q-line.com naar ${d.klant} (${d.email})?\n\n${document.getElementById('eaOnderwerp').value.trim()}\n\n${document.getElementById('eaTekst').value.trim()}`))return;
+if(!d||!d.eersteAntwoord)return;
+const id=d.id,aan=eaAdres(d),onderwerp=document.getElementById('eaOnderwerp').value.trim(),tekst=document.getElementById('eaTekst').value.trim();
+if(!aan){alert('Geen geldig e-mailadres bekend voor deze klant. Vul dat eerst in.');return}
+if(!onderwerp||!tekst){alert('Onderwerp of tekst is leeg.');return}
+const url=eaOutlookUrl(aan,onderwerp,tekst);
+if(url.length>7500){alert('Deze mail is te lang om in Outlook te openen. Maak hem korter, of gebruik Kopieer.');return}
+if(!confirm(`Openen als concept in Outlook, vanaf store@q-line.com?\n\nAan: ${d.klant} (${aan})\n\n${onderwerp}\n\n${tekst}\n\nJe verzendt hem daarna zelf in Outlook. Controleer daar dat het postvak Store is. Staat er een andere afzender, verzend dan niet.`))return;
 const btn=document.getElementById('eaVerstuurBtn');
 btn.disabled=true;btn.textContent='📨 Bezig...';
-eaBewaar(d,{status:'akkoord',akkoordAan:d.email,fout:null},true);
+// Venster direct openen, anders houdt de browser het tegen.
+const w=window.open('','_blank');
+const stop=m=>{if(w)w.close();btn.disabled=false;btn.textContent='📨 Verstuur via Outlook';alert(m);};
+if(!w){stop('Je browser houdt het nieuwe venster tegen. Sta pop-ups toe voor de tracker en probeer het opnieuw.');return}
+w.opener=null;
+eaBewaar(d);
+// Verse stand ophalen: misschien is deze klant intussen al beantwoord, of is
+// het concept al op een ander apparaat geopend.
+let vers=null;
+try{const r=await fetch(`${FB_BASE}?auth=${await ensureAuthToken()}`);if(r.ok)vers=((await r.json())||[]).find(x=>x&&x.id===id);}catch(e){}
+if(!vers){stop('Ik kan nu niet controleren of deze klant al antwoord heeft gehad. Je tekst is bewaard. Probeer het zo opnieuw.');return}
+if((vers.eersteAntwoord&&['geopend','verstuurd','akkoord','controleren','beantwoord'].includes(vers.eersteAntwoord.status))||(vers.contacts||[]).some(c=>c.type==='mail')){
+stop('Voor deze klant staat al een concept open of is al een antwoord geregistreerd. Er is niets geopend. Herlaad de tracker om de laatste stand te zien.');return}
+const nu=deals.find(x=>x.id===id);
+const ts=new Date().toISOString();
+nu.eersteAntwoord=Object.assign({},nu.eersteAntwoord,{status:'geopend',geopendOp:ts,fout:null,ts:ts});
 await fbSave(deals);
+w.location.href=url;
 render();
-const gestart=await eaStartMailbot();
-if(!gestart)alert('Je akkoord is bewaard, maar versturen kon niet direct starten. De mail gaat mee met de volgende ronde van de mailbot.');
-vraagOpvolgDatum(d.id);
+if(editId===id)vraagOpvolgDatum(id);
+}
+async function eaStartControle(btn){
+const ok=await eaStartMailbot();
+btn.textContent=ok?'✅ Gestart, kijk over 2 minuten':'Starten lukt nu niet';
+}
+function eaTerugConcept(){
+const d=deals.find(x=>x.id===editId);
+if(!d||!d.eersteAntwoord||d.eersteAntwoord.status!=='geopend')return;
+if(!confirm('Heb je in Outlook gekeken dat deze mail NIET is verzonden, en het oude concept weggegooid?\n\nAnders kan de klant de mail dubbel krijgen.'))return;
+d.eersteAntwoord=Object.assign({},d.eersteAntwoord,{status:'concept',geopendOp:null,ts:new Date().toISOString()});
+save();render();toonEersteAntwoord(d);
 }
 async function eaStartMailbot(){
 try{const r=await fetch(AI_URL+'/trigger-mailbot',{method:'POST'});return r.ok;}catch(e){return false;}

@@ -118,6 +118,8 @@ function aandachtspunten(lead, leads, onderwerp, tekst, product) {
   if (DEALER_PRODUCT.test(lead.onderwerp || '')) p.push('Dit product gaat vaak via een dealer of partner.');
   if (andereLeads(lead, leads).length) p.push('Deze klant staat al vaker in de tracker.');
   if (lead.aanvraagnr && !product) p.push('Product niet gevonden op q-line.com. Controleer of de mail inhoudelijk klopt.');
+  if (product && !product.variant) p.push('Precieze variant niet gevonden op de website. Controleer de maten in de mail.');
+  if (/dome|passage|(ü|ue)berdachung|overkapping/i.test(productnaam(lead)) && !/omheining|umz/i.test(productnaam(lead))) p.push('Controleer of de gekozen sneeuwlast past bij de plek van de klant.');
   const alles = `${onderwerp}\n${tekst}`;
   if (/€|\beur(?:o|os)?\b|\d{1,3}[.,]\d{3}\b/i.test(alles)) p.push('Er staat een bedrag in de tekst. Controleer het.');
   if (/korting|rabatt|discount|gratis|kostenlos|garantie|guarantee|levertijd|lieferzeit|delivery time/i.test(alles)) p.push('Er staat mogelijk een toezegging in de tekst. Controleer die.');
@@ -253,7 +255,7 @@ let gebruiktModel = '';
 
 async function vraagAI(prompt, maxTokens) {
   let laatste = null;
-  for (const model of gebruiktModel ? [gebruiktModel] : MODELLEN) {
+  for (const model of gebruiktModel ? [gebruiktModel, gebruiktModel] : MODELLEN) {
     const res = await fetch(AI_PROXY_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -265,7 +267,8 @@ async function vraagAI(prompt, maxTokens) {
     const a = tekst.indexOf('{');
     const b = tekst.lastIndexOf('}');
     if (a < 0 || b < a) { laatste = new Error('AI gaf geen geldig antwoord'); continue; }
-    const uit = JSON.parse(tekst.slice(a, b + 1));
+    let uit;
+    try { uit = JSON.parse(tekst.slice(a, b + 1)); } catch (e) { laatste = e; continue; }
     if (!gebruiktModel) console.log(`AI-model: ${model}`);
     gebruiktModel = model;
     return uit;

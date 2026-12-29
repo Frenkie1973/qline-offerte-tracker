@@ -660,8 +660,40 @@ async function archiveer() {
 
 module.exports = { vasteControle, isMolen, strategieVerouderd, CONTROLE, archiveer, kenmerk, verstuurGoedgekeurde, moetVoorstel, aandachtspunten, leerContext, alleenEigenTekst, beoordeelReactie, main };
 
+// Interne test van het verzendrecht: vaste ontvanger en vaste tekst, geen leads.
+// Alleen handmatig te starten (workflow-invoer verzendtest).
+async function verzendtest() {
+  const token = await getToken();
+  const koppen = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const onderwerp = `Interne test Offerte Tracker ${new Date().toISOString().slice(0, 16)}`;
+  const res = await fetch(`https://graph.microsoft.com/v1.0/users/${MAILBOX}/sendMail`, {
+    method: 'POST',
+    headers: koppen,
+    body: JSON.stringify({
+      message: {
+        subject: onderwerp,
+        body: { contentType: 'Text', content: `Hallo Frank,\n\nDit is de interne verzendtest van de offerte-tracker. Je hoeft niets te doen.${ADRESREGELS}` },
+        toRecipients: [{ emailAddress: { address: 'f.timmerhuis@q-line.com' } }],
+      },
+      saveToSentItems: true,
+    }),
+  });
+  if (!res.ok) throw new Error(`Verzendtest geweigerd (${res.status}): ${(await res.text()).slice(0, 300)}`);
+  console.log(`Microsoft heeft de testmail aangenomen (${res.status}): ${onderwerp}`);
+  for (let i = 0; i < 12; i++) {
+    await new Promise((r) => setTimeout(r, 5000));
+    const r = await fetch(`https://graph.microsoft.com/v1.0/users/${MAILBOX}/mailFolders/sentitems/messages?$orderby=sentDateTime desc&$select=subject,sentDateTime,from,toRecipients,ccRecipients,bccRecipients&$top=15`, { headers: koppen });
+    const m = r.ok && ((await r.json()).value || []).find((x) => x.subject === onderwerp);
+    if (m) {
+      console.log(`Gevonden in Verzonden items van ${MAILBOX}: afzender ${m.from?.emailAddress?.address}, ${m.toRecipients.length} ontvanger, ${m.sentDateTime}`);
+      return;
+    }
+  }
+  throw new Error('Testmail aangenomen, maar niet gevonden in Verzonden items.');
+}
+
 if (require.main === module) {
-  ({ verstuur: verstuurGoedgekeurde, archiveer }[process.argv[2]] || main)().catch((err) => {
+  ({ verstuur: verstuurGoedgekeurde, archiveer, verzendtest }[process.argv[2]] || main)().catch((err) => {
     console.error(err);
     process.exit(1);
   });

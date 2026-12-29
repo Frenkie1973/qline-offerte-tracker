@@ -3938,7 +3938,7 @@ if(ea.product&&/^https:\/\/www\.q-line\.com\//.test(ea.product.url||''))h+=`<div
 (ea.letOp||[]).forEach(p=>{h+=`<div style="color:#c0392b">⚠ ${esc(p)}</div>`;});
 if(['verstuurd','akkoord','controleren','beantwoord','geopend'].includes(ea.status)){
 if(ea.status==='geopend')h+=`<div style="margin-top:10px;padding:10px;background:#fff;border-radius:8px">Het concept is op ${esc(eaTijd(ea.geopendOp))} geopend in Outlook en is <b>nog niet als verzonden gevonden</b>. Verzend het daar. Sloot je het venster? Kijk dan in Outlook bij store@ in de map Concepten. Na verzending zet de tracker hem vanzelf op verstuurd, bij de volgende ronde.<br><button class="btn" style="padding:14px 16px;font-size:15px;margin:10px 8px 0 0" onclick="eaStartControle(this)">🔄 Controleer of hij weg is</button><button class="btn" style="padding:14px 16px;font-size:15px;margin:10px 8px 0 0" onclick="eaTerugConcept()">↩ Niet verzonden, opnieuw klaarzetten</button></div>`;
-if(ea.status!=='beantwoord')h+=`<div style="white-space:pre-wrap;margin-top:10px;padding:10px;background:#fff;border-radius:8px">${esc(ea.definitief||ea.tekst)}</div>`;
+if(ea.status!=='beantwoord')h+=`<div style="white-space:pre-wrap;margin-top:10px;padding:10px;background:#fff;border-radius:8px">${esc(ea.definitief||zonderGroet(ea.tekst))}</div>`;
 if(ea.status==='akkoord')h+=`<button class="btn" style="padding:14px 16px;font-size:15px;margin-top:10px" onclick="eaHerstart()">🔄 Duurt het lang? Probeer opnieuw</button>`;
 }
 else if(ea.tekst){
@@ -3946,7 +3946,7 @@ const gr='style="padding:14px 16px;font-size:15px;margin:0 8px 8px 0"';
 h+=`<div class="ff" style="margin-top:12px"><label>Onderwerp</label><input id="eaOnderwerp" type="text" style="width:100%;box-sizing:border-box"></div>
 <textarea id="eaTekst" rows="13" style="width:100%;font-family:inherit;font-size:15px;line-height:1.5;padding:10px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box;margin-bottom:10px"></textarea>
 <button class="btn btn-p" ${gr} id="eaVerstuurBtn" onclick="eaVerstuur()">📨 Verstuur</button><button class="btn" ${gr} onclick="eaConceptOpslaan(this)">💾 Concept opslaan</button><button class="btn" ${gr} onclick="eaKopieer(this)">📋 Kopieer</button><button class="btn" ${gr} id="eaOutlookBtn" onclick="eaOpenOutlook()">📤 Open in Outlook</button>${ea.gecontroleerd?'':`<button class="btn" ${gr} onclick="eaGecontroleerd()">✔ Gecontroleerd door Jennifer</button>`}
-<div style="font-size:12px;color:var(--hint);margin-bottom:8px"><b>Afzender: store@q-line.com.</b> Verstuur gaat na je bevestiging direct weg. Daarna gaat de aanvraag naar de map Q-Line store aanvragen. Wil je nog iets toevoegen, zoals een bijlage? Kies dan Open in Outlook. Je adres en telefoonnummer komen er vanzelf onder.</div>
+<div style="font-size:12px;color:var(--hint);margin-bottom:8px"><b>Afzender: store@q-line.com.</b> Verstuur gaat na je bevestiging direct weg. Daarna gaat de aanvraag naar de map Q-Line store aanvragen. Wil je nog iets toevoegen, zoals een bijlage? Kies dan Open in Outlook. Je automatische handtekening komt er vanzelf onder, met groet, naam en adres.</div>
 <div class="ff" style="margin-top:8px"><label>Laten aanpassen: wat moet er anders?</label><textarea id="eaOpdracht" rows="2" style="font-size:15px" placeholder="Bijv. korter, en vraag of ze langs willen komen in Geesteren"></textarea></div>
 <label style="display:flex;align-items:center;gap:10px;font-size:15px;margin-bottom:10px;cursor:pointer"><input type="checkbox" id="eaAltijd" style="width:22px;height:22px"> Voortaan altijd zo doen</label>
 <button class="btn" ${gr} id="eaPasAanBtn" onclick="eaPasAan()">✨ Pas aan</button>`;
@@ -3958,7 +3958,7 @@ el.innerHTML=h;
 el.style.display='block';
 const o=document.getElementById('eaOnderwerp'),t=document.getElementById('eaTekst');
 if(o)o.value=ea.onderwerp||'';
-if(t)t.value=ea.tekst||'';
+if(t)t.value=zonderGroet(ea.tekst);
 const oud=document.getElementById('aiEersteContactBlok');
 if(l&&!['geen_mail','beantwoord'].includes(ea.status)){if(oud)oud.style.display='none';return true;}
 return false;
@@ -3974,8 +3974,8 @@ return h.toString(36);
 function eaBewaar(d,extra,zonderSync){
 const o=document.getElementById('eaOnderwerp'),t=document.getElementById('eaTekst');
 if(!o||!t||!d.eersteAntwoord)return false;
-const ea=d.eersteAntwoord,onderwerp=o.value.trim(),tekst=t.value.trim();
-const anders=onderwerp!==(ea.onderwerp||'')||tekst!==(ea.tekst||'');
+const ea=d.eersteAntwoord,onderwerp=o.value.trim(),tekst=zonderGroet(t.value);
+const anders=onderwerp!==(ea.onderwerp||'')||tekst!==zonderGroet(ea.tekst);
 if(!anders&&!extra)return false;
 const ts=new Date().toISOString();
 const nieuw=Object.assign({},ea,{onderwerp:onderwerp,tekst:tekst,ts:ts});
@@ -4009,7 +4009,7 @@ if(!r.strategie||!doel||eaKenmerk(doel.eersteAntwoord.onderwerp,doel.eersteAntwo
 doel.eersteAntwoord=Object.assign({},doel.eersteAntwoord,{strategie:r.strategie,ts:new Date().toISOString()});
 save();
 const t=document.getElementById('eaTekst');
-if(editId===id&&t&&t.value.trim()===doel.eersteAntwoord.tekst)toonEersteAntwoord(doel);
+if(editId===id&&t&&zonderGroet(t.value)===zonderGroet(doel.eersteAntwoord.tekst))toonEersteAntwoord(doel);
 }catch(e){console.error('Strategie bijwerken mislukt:',e);}
 }
 function eaGecontroleerd(){
@@ -4041,14 +4041,14 @@ ${d.eersteAntwoord.tekst}
 WAT FRANK ANDERS WIL (leidend):
 ${opdracht}
 
-Geeft Frank een volledige mailtekst, neem die dan letterlijk over. Verander anders alleen wat nodig is en laat de rest staan. Vat zijn opmerking op als uitleg van een vakman: verwerk de bedoeling, niet de woorden. Beschrijf in "strategie" in 2 zinnen Nederlands wat de klant wil en wat de nieuwe mail doet. Houd de taal van de mail aan, tenzij Frank iets anders vraagt. Verzin geen prijzen, kortingen, levertijden, garanties, technische gegevens of toezeggingen die Frank niet noemt.
+Zet geen groet, naam, bedrijf of adres onder de mail: de handtekening komt er automatisch onder. Geeft Frank een volledige mailtekst, neem die dan letterlijk over. Verander anders alleen wat nodig is en laat de rest staan. Vat zijn opmerking op als uitleg van een vakman: verwerk de bedoeling, niet de woorden. Beschrijf in "strategie" in 2 zinnen Nederlands wat de klant wil en wat de nieuwe mail doet. Houd de taal van de mail aan, tenzij Frank iets anders vraagt. Verzin geen prijzen, kortingen, levertijden, garanties, technische gegevens of toezeggingen die Frank niet noemt.
 
 Antwoord ALLEEN met JSON: {"strategie":"...","onderwerp":"...","mail":"..."}`,8000,'claude-sonnet-5-6'));
 if(!r.mail)throw new Error('Geen tekst ontvangen');
 const doel=deals.find(x=>x.id===id);
 if(!doel||!doel.eersteAntwoord)return;
 const ea=doel.eersteAntwoord,ts=new Date().toISOString();
-const nieuw={onderwerp:r.onderwerp||ea.onderwerp,tekst:String(r.mail).trim(),ts:ts};
+const nieuw={onderwerp:r.onderwerp||ea.onderwerp,tekst:zonderGroet(r.mail),ts:ts};
 doel.eersteAntwoord=Object.assign({},ea,nieuw,{status:ea.status==='geopend'?'concept':ea.status,strategie:r.strategie||ea.strategie||'',gecontroleerd:null,fout:null,
 versies:[(ea.versies||[])[0]||{onderwerp:ea.onderwerp,tekst:ea.tekst,ts:ts}].concat((ea.versies||[]).slice(1).slice(-5),[nieuw]),
 aanpassingen:(ea.aanpassingen||[]).concat([{opdracht:opdracht,altijd:altijd,ts:ts}])});
@@ -4074,17 +4074,27 @@ if(d)toonEersteAntwoord(d);
 // Opent de mail als concept in Outlook, in het postvak van store@. Frank drukt
 // daar zelf op Verzenden. Er wordt hier niets verstuurd. De mailbot zet de lead
 // op verstuurd zodra de mail in Verzonden items staat.
-const EA_ADRES='\n\nHaarbrinksweg 47, 7678 RS Geesteren (NL)\n+31 546 633 700\nwww.q-line.com';
+// De mailserver zet je handtekening onder elke mail, inclusief groet, naam en
+// adres. Zelfde code als in scripts/eersteAntwoord.js.
+const EA_GROET = /^(?:met (?:vriendelijke|hartelijke) groet(?:en)?|(?:vriendelijke|hartelijke) groet(?:en)?|groet(?:en|jes)?|mit (?:freundlichen|besten|herzlichen) gr(?:ü|ue)(?:ß|ss)en|(?:(?:viele|beste|freundliche|herzliche) )?gr(?:ü|ue)(?:ß|ss)e|(?:with )?(?:kind|best|warm) regards|regards|(?:yours )?sincerely)[,.!]?(?:\s+(?:frank(?: timmerhuis)?|q-?line(?: equestrian)?(?: b\.?v\.?)?|haarbrinksweg 47.*|\+31[\d ()]*|(?:www\.)?q-line\.com))?[,.]?$/i;
+const EA_NAAM = /^(?:frank(?: timmerhuis)?|q-?line(?: equestrian)?(?: b\.?v\.?)?|haarbrinksweg 47.*|\+31[\d ()]*|(?:www\.)?q-line\.com)(?:\s*[,|]\s*(?:frank(?: timmerhuis)?|q-?line(?: equestrian)?(?: b\.?v\.?)?|haarbrinksweg 47.*|\+31[\d ()]*|(?:www\.)?q-line\.com))*[,.]?$/i;
+function zonderGroet(tekst) {
+  const r = String(tekst || '').trimEnd().split('\n');
+  const leeg = () => { while (r.length && !r[r.length - 1].trim()) r.pop(); };
+  while (r.length > 1 && EA_NAAM.test(r[r.length - 1].trim())) { r.pop(); leeg(); }
+  if (r.length > 1 && EA_GROET.test(r[r.length - 1].trim())) { r.pop(); leeg(); }
+  return r.join('\n').trim();
+}
 function eaTijd(ts){return ts?new Date(ts).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';}
 function eaAdres(d){return (String(d.email||'').match(/[^\s<>;,"']+@[^\s<>;,"']+\.[^\s<>;,"']+/)||[''])[0];}
 function eaOutlookUrl(aan,onderwerp,tekst){
 const q=x=>encodeURIComponent(x).replace(/\./g,'%2E');
-return 'https://outlook.office.com/mail/store@q-line.com/deeplink/compose?to='+q(aan)+'&subject='+q(onderwerp)+'&body='+q((tekst+EA_ADRES).replace(/\r?\n/g,'\r\n'));
+return 'https://outlook.office.com/mail/store@q-line.com/deeplink/compose?to='+q(aan)+'&subject='+q(onderwerp)+'&body='+q(tekst.replace(/\r?\n/g,'\r\n'));
 }
 // Controles die voor beide manieren van versturen gelden. Geeft de gegevens
 // terug, of null als er iets ontbreekt.
 function eaVerzendGegevens(d){
-const aan=eaAdres(d),onderwerp=document.getElementById('eaOnderwerp').value.trim(),tekst=document.getElementById('eaTekst').value.trim();
+const aan=eaAdres(d),onderwerp=document.getElementById('eaOnderwerp').value.trim(),tekst=zonderGroet(document.getElementById('eaTekst').value);
 if(!aan){alert('Geen geldig e-mailadres bekend voor deze klant. Vul dat eerst in.');return null}
 if(!onderwerp||!tekst){alert('Onderwerp of tekst is leeg.');return null}
 return {aan:aan,onderwerp:onderwerp,tekst:tekst};
@@ -4110,7 +4120,7 @@ const d=deals.find(x=>x.id===editId);
 if(!d||!d.eersteAntwoord)return;
 const id=d.id,g=eaVerzendGegevens(d);
 if(!g)return;
-if(!confirm(`Nu versturen vanaf store@q-line.com?\n\nAan: ${d.klant} (${g.aan})\n\n${g.onderwerp}\n\n${g.tekst}${EA_ADRES}`))return;
+if(!confirm(`Nu versturen vanaf store@q-line.com?\n\nAan: ${d.klant} (${g.aan})\n\n${g.onderwerp}\n\n${g.tekst}\n\n[Je automatische handtekening komt hieronder]`))return;
 const btn=document.getElementById('eaVerstuurBtn');
 btn.disabled=true;btn.textContent='📨 Bezig...';
 const stop=m=>{btn.disabled=false;btn.textContent='📨 Verstuur';alert(m);};
@@ -4247,7 +4257,7 @@ REGELS:
 - Verzin GEEN productspecificaties, prijzen, levertijden, kortingen of toezeggingen.
 - Schrijf in de taal van de klant (Duits in de juiste formaliteit, Nederlands, anders Engels).
 - Franks toon: zakelijk maar informeel, direct, persoonlijk, geen verkooppraat, geen jargon. Max ~150 woorden.
-- Eindig met een duidelijke uitnodiging om te reageren. Ondertekening: Frank Timmerhuis, Q-Line Equestrian.
+- Eindig met een duidelijke uitnodiging om te reageren. Zet er geen groet, naam, bedrijf of adres onder: de handtekening komt er automatisch onder.
 
 Antwoord ALLEEN met JSON: {"onderwerp":"korte onderwerpregel in de taal van de klant","mail":"de volledige mailtekst"}`;
 const r=leesJson(await vraagAI(prompt,1400));

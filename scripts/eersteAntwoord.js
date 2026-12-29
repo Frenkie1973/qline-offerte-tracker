@@ -26,8 +26,18 @@ const VERKOOPROUTES = ['offreren', 'kwalificeren', 'techniek'];
 const DAG = 24 * 3600 * 1000;
 const MAILBOX = 'store@q-line.com';
 const EIGEN_MAILBOXEN = ['store@q-line.com', 'f.timmerhuis@q-line.com'];
-// Komt onder elke mail, want Outlook zet hier geen handtekening onder.
-const ADRESREGELS = '\n\nHaarbrinksweg 47, 7678 RS Geesteren (NL)\n+31 546 633 700\nwww.q-line.com';
+// De mailserver zet Franks handtekening onder elke mail vanaf store@, inclusief
+// groet, naam en adres. Een groet en naam onderaan de tekst gaan er daarom af.
+// Zelfde code als in index.html.
+const GROET = /^(?:met (?:vriendelijke|hartelijke) groet(?:en)?|(?:vriendelijke|hartelijke) groet(?:en)?|groet(?:en|jes)?|mit (?:freundlichen|besten|herzlichen) gr(?:ü|ue)(?:ß|ss)en|(?:(?:viele|beste|freundliche|herzliche) )?gr(?:ü|ue)(?:ß|ss)e|(?:with )?(?:kind|best|warm) regards|regards|(?:yours )?sincerely)[,.!]?(?:\s+(?:frank(?: timmerhuis)?|q-?line(?: equestrian)?(?: b\.?v\.?)?|haarbrinksweg 47.*|\+31[\d ()]*|(?:www\.)?q-line\.com))?[,.]?$/i;
+const NAAM = /^(?:frank(?: timmerhuis)?|q-?line(?: equestrian)?(?: b\.?v\.?)?|haarbrinksweg 47.*|\+31[\d ()]*|(?:www\.)?q-line\.com)(?:\s*[,|]\s*(?:frank(?: timmerhuis)?|q-?line(?: equestrian)?(?: b\.?v\.?)?|haarbrinksweg 47.*|\+31[\d ()]*|(?:www\.)?q-line\.com))*[,.]?$/i;
+function zonderGroet(tekst) {
+  const r = String(tekst || '').trimEnd().split('\n');
+  const leeg = () => { while (r.length && !r[r.length - 1].trim()) r.pop(); };
+  while (r.length > 1 && NAAM.test(r[r.length - 1].trim())) { r.pop(); leeg(); }
+  if (r.length > 1 && GROET.test(r[r.length - 1].trim())) { r.pop(); leeg(); }
+  return r.join('\n').trim();
+}
 
 const DEALER_PRODUCT = /safety\s*wall|vitafloor|\bvm[ed]\b|zoutbad|equine\s*spa/i;
 
@@ -228,7 +238,7 @@ ${FEITREGELS}
 - Taal van de klant: Nederlands met je, Duits met Sie, anders Engels. Is niet zeker of het een man of vrouw is, gebruik dan de voornaam in het Nederlands en de volledige naam in het Duits.
 - Schrijf zoals Frank: direct, menselijk, compact. 60 tot 130 woorden, gewone zinnen, geen lijstjes.
 - Verboden vulzinnen, in elke taal: "dat klinkt als een mooi project", "wij nemen uw wens serieus", "om een passend aanbod te maken", "aarzel niet", "wij helpen u graag verder".
-- Sluit af met een duidelijke vraag of volgende stap, daarna een groet, Frank Timmerhuis en Q-Line Equestrian.
+- Sluit af met een duidelijke vraag of volgende stap. Zet er geen groet, naam, bedrijf of adres onder: de handtekening komt er automatisch onder.
 - In het Duits: Angebot (nooit Offerte), Montage, Umzäunung.
 - Onderwerp: het product en het referentienummer, in de taal van de klant.
 
@@ -355,7 +365,7 @@ Antwoord ALLEEN met JSON: {"strategie":"maximaal 5 zinnen","feiten":["maximaal 1
   if (r.route === 'geen_mail') return { ...basis, status: 'geen_mail', route: r.route, strategie: r.strategie || '', ts: new Date().toISOString() };
   const k = await vraagAI(controlePrompt(lead, leads, nu, product, r), 1600);
   let onderwerp = String(k.onderwerp || r.onderwerp || '').replace(/\s+/g, ' ').trim();
-  let tekst = String(k.mail || r.mail || '').trim();
+  let tekst = zonderGroet(k.mail || r.mail);
   let strategie = k.strategie || r.strategie || '';
   const fouten = vasteControle(tekst, r.taal, isMolen(lead));
   if (fouten.length) {
@@ -369,7 +379,7 @@ ${fouten.map((f) => `- ${f}`).join('\n')}
 ${FEITREGELS}
 Antwoord ALLEEN met JSON: {"strategie":"2 zinnen Nederlands: wat wil de klant en wat doet deze mail","onderwerp":"...","mail":"..."}`, 1600);
     onderwerp = String(h.onderwerp || onderwerp).replace(/\s+/g, ' ').trim();
-    tekst = String(h.mail || tekst).trim();
+    tekst = zonderGroet(h.mail || tekst);
     strategie = h.strategie || strategie;
   }
   if (!onderwerp || tekst.length < 40) throw new Error('AI gaf een lege mail');
@@ -595,7 +605,7 @@ async function verstuurGoedgekeurde() {
         body: JSON.stringify({
           message: {
             subject: ea.onderwerp,
-            body: { contentType: 'Text', content: ea.tekst.trim() + ADRESREGELS },
+            body: { contentType: 'Text', content: zonderGroet(ea.tekst) },
             toRecipients: [{ emailAddress: { address: email } }],
           },
           saveToSentItems: true,
@@ -605,7 +615,7 @@ async function verstuurGoedgekeurde() {
       console.error(e.message);
     }
     if (res && res.ok) {
-      await zetEersteAntwoord(lead.id, { status: 'verstuurd', viaTracker: true, definitief: ea.tekst.trim(), verstuurdOp: new Date().toISOString(), fout: null });
+      await zetEersteAntwoord(lead.id, { status: 'verstuurd', viaTracker: true, definitief: zonderGroet(ea.tekst), verstuurdOp: new Date().toISOString(), fout: null });
       verstuurd++;
     } else if (res && res.status >= 400 && res.status < 500) {
       // Zeker niet verstuurd: vastlegging weghalen, zodat het opnieuw kan.
@@ -670,7 +680,7 @@ async function archiveer() {
   }
 }
 
-module.exports = { vasteControle, isMolen, strategieVerouderd, CONTROLE, archiveer, kenmerk, verstuurGoedgekeurde, moetVoorstel, aandachtspunten, leerContext, alleenEigenTekst, beoordeelReactie, main };
+module.exports = { zonderGroet, vasteControle, isMolen, strategieVerouderd, CONTROLE, archiveer, kenmerk, verstuurGoedgekeurde, moetVoorstel, aandachtspunten, leerContext, alleenEigenTekst, beoordeelReactie, main };
 
 // Interne test van het verzendrecht: vaste ontvanger en vaste tekst, geen leads.
 // Alleen handmatig te starten (workflow-invoer verzendtest).

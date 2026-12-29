@@ -684,7 +684,7 @@ async function verzendtest() {
     body: JSON.stringify({
       message: {
         subject: onderwerp,
-        body: { contentType: 'Text', content: `Hallo Frank,\n\nDit is de interne verzendtest van de offerte-tracker. Je hoeft niets te doen.${ADRESREGELS}` },
+        body: { contentType: 'Text', content: `Hallo Frank,\n\nDit is de interne verzendtest van de offerte-tracker. Hieronder hoort alleen je automatische handtekening te staan.` },
         toRecipients: [{ emailAddress: { address: 'f.timmerhuis@q-line.com' } }],
       },
       saveToSentItems: true,

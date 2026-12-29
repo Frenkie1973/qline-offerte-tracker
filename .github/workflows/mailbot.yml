@@ -63,8 +63,9 @@ jobs:
           MS_CLIENT_SECRET: ${{ secrets.MS_CLIENT_SECRET }}
           FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
         run: node scripts/mailbot.js
-      # Staat uit tot de variabele ARCHIEF_MAP is ingesteld (Settings > Secrets
-      # and variables > Actions > Variables). Map onder Postvak IN van store@.
+      # Verplaatst de aanvraag naar deze map onder Postvak IN van store@, pas
+      # nadat het antwoord in Verzonden items is teruggevonden. Heeft de app
+      # Mail.ReadWrite nodig (alleen voor store@).
       - name: Beantwoorde aanvragen archiveren
         if: ${{ always() && !inputs.proef && !inputs.verzendtest }}
         env:
@@ -72,7 +73,7 @@ jobs:
           MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
           MS_CLIENT_SECRET: ${{ secrets.MS_CLIENT_SECRET }}
           FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
-          ARCHIEF_MAP: ${{ vars.ARCHIEF_MAP }}
+          ARCHIEF_MAP: 'Q-Line store aanvragen'
         run: node scripts/eersteAntwoord.js archiveer
       # Zet antwoordvoorstellen klaar in de tracker. Verstuurt niets.
       - name: Eerste antwoord voorbereiden

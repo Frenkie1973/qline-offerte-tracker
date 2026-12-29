@@ -622,12 +622,12 @@ async function verstuurGoedgekeurde() {
 
 // ---------- Archiveren, pas na bevestigde verzending ----------
 // Verplaatst precies de originele aanvraag binnen store@ naar ARCHIEF_MAP
-// (repository variable, submap van Postvak IN). Zonder variabele gebeurt er
+// (repository variable, submap van Postvak IN). Zonder ARCHIEF_MAP gebeurt er
 // niets. Een fout hier leidt nooit tot opnieuw versturen.
 async function archiveer() {
   const map = String(process.env.ARCHIEF_MAP || '').trim();
   if (!map) { console.log('Archiveren staat uit.'); return; }
-  const klaar = (await leesLeads()).filter((l) => l && l.id && l.aanvraagnr && l.eersteAntwoord
+  const klaar = (await leesLeads()).filter((l) => l && l.id && l.eersteAntwoord
     && l.eersteAntwoord.status === 'verstuurd' && l.eersteAntwoord.bevestigd && l.eersteAntwoord.viaTracker && l.eersteAntwoord.archief !== 'ok').slice(0, MAX_PER_RUN);
   if (!klaar.length) return;
   const token = await getToken();
@@ -645,9 +645,21 @@ async function archiveer() {
       if (mappen.length !== 1) throw new Error(`Map "${map}" niet gevonden in store@`);
       const mailId = (lead.mailIds || [])[0];
       if (!mailId) throw new Error('Bericht-ID van de aanvraag onbekend');
-      const mails = await lees(`${basis}/mailFolders/inbox/messages?$filter=${encodeURIComponent(`internetMessageId eq '${mailId.replace(/'/g, "''")}'`)}&$select=id,body`);
+      const zoek = `messages?$filter=${encodeURIComponent(`internetMessageId eq '${mailId.replace(/'/g, "''")}'`)}&$select=id,body,from`;
+      const mails = await lees(`${basis}/mailFolders/inbox/${zoek}`);
+      // Zelf al naar de map gesleept? Dan is het klaar.
+      const alDaar = !mails.length && (await lees(`${basis}/mailFolders/${mappen[0].id}/${zoek}`)).length === 1;
+      if (alDaar) {
+        await zetEersteAntwoord(lead.id, { archief: 'ok' });
+        continue;
+      }
       if (mails.length !== 1) throw new Error('Originele aanvraag niet in Postvak IN gevonden');
-      if (!String(mails[0].body?.content || '').includes(String(lead.aanvraagnr))) throw new Error('Referentienummer komt niet overeen');
+      // Extra controle dat dit echt de aanvraag van deze klant is: op
+      // referentienummer, of zonder nummer op het e-mailadres van de klant.
+      const inhoud = `${mails[0].from?.emailAddress?.address || ''} ${mails[0].body?.content || ''}`.toLowerCase();
+      if (lead.aanvraagnr ? !inhoud.includes(String(lead.aanvraagnr).toLowerCase()) : !inhoud.includes(eersteEmail(lead.email) || '?')) {
+        throw new Error(lead.aanvraagnr ? 'Referentienummer komt niet overeen' : 'E-mailadres van de klant komt niet overeen');
+      }
       const r = await fetch(`${basis}/messages/${mails[0].id}/move`, { method: 'POST', headers: kop, body: JSON.stringify({ destinationId: mappen[0].id }) });
       if (!r.ok) throw new Error(r.status === 403 ? 'geen recht om mail te verplaatsen' : `Microsoft gaf fout ${r.status}`);
     } catch (e) {

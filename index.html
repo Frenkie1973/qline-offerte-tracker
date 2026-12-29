@@ -3945,8 +3945,8 @@ else if(ea.tekst){
 const gr='style="padding:14px 16px;font-size:15px;margin:0 8px 8px 0"';
 h+=`<div class="ff" style="margin-top:12px"><label>Onderwerp</label><input id="eaOnderwerp" type="text" style="width:100%;box-sizing:border-box"></div>
 <textarea id="eaTekst" rows="13" style="width:100%;font-family:inherit;font-size:15px;line-height:1.5;padding:10px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box;margin-bottom:10px"></textarea>
-<button class="btn btn-p" ${gr} id="eaVerstuurBtn" onclick="eaVerstuur()">📨 Verstuur via Outlook</button><button class="btn" ${gr} onclick="eaConceptOpslaan(this)">💾 Concept opslaan</button><button class="btn" ${gr} onclick="eaKopieer(this)">📋 Kopieer</button>${ea.gecontroleerd?'':`<button class="btn" ${gr} onclick="eaGecontroleerd()">✔ Gecontroleerd door Jennifer</button>`}
-<div style="font-size:12px;color:var(--hint);margin-bottom:8px"><b>Afzender: store@q-line.com.</b> Outlook opent de mail als concept in het postvak van store@. Jij drukt daar op Verzenden. Je adres en telefoonnummer komen er vanzelf onder.</div>
+<button class="btn btn-p" ${gr} id="eaVerstuurBtn" onclick="eaVerstuur()">📨 Verstuur</button><button class="btn" ${gr} onclick="eaConceptOpslaan(this)">💾 Concept opslaan</button><button class="btn" ${gr} onclick="eaKopieer(this)">📋 Kopieer</button><button class="btn" ${gr} id="eaOutlookBtn" onclick="eaOpenOutlook()">📤 Open in Outlook</button>${ea.gecontroleerd?'':`<button class="btn" ${gr} onclick="eaGecontroleerd()">✔ Gecontroleerd door Jennifer</button>`}
+<div style="font-size:12px;color:var(--hint);margin-bottom:8px"><b>Afzender: store@q-line.com.</b> Verstuur gaat na je bevestiging direct weg. Daarna gaat de aanvraag naar de map Q-Line store aanvragen. Wil je nog iets toevoegen, zoals een bijlage? Kies dan Open in Outlook. Je adres en telefoonnummer komen er vanzelf onder.</div>
 <div class="ff" style="margin-top:8px"><label>Laten aanpassen: wat moet er anders?</label><textarea id="eaOpdracht" rows="2" style="font-size:15px" placeholder="Bijv. korter, en vraag of ze langs willen komen in Geesteren"></textarea></div>
 <label style="display:flex;align-items:center;gap:10px;font-size:15px;margin-bottom:10px;cursor:pointer"><input type="checkbox" id="eaAltijd" style="width:22px;height:22px"> Voortaan altijd zo doen</label>
 <button class="btn" ${gr} id="eaPasAanBtn" onclick="eaPasAan()">✨ Pas aan</button>`;
@@ -4081,32 +4081,71 @@ function eaOutlookUrl(aan,onderwerp,tekst){
 const q=x=>encodeURIComponent(x).replace(/\./g,'%2E');
 return 'https://outlook.office.com/mail/store@q-line.com/deeplink/compose?to='+q(aan)+'&subject='+q(onderwerp)+'&body='+q((tekst+EA_ADRES).replace(/\r?\n/g,'\r\n'));
 }
+// Controles die voor beide manieren van versturen gelden. Geeft de gegevens
+// terug, of null als er iets ontbreekt.
+function eaVerzendGegevens(d){
+const aan=eaAdres(d),onderwerp=document.getElementById('eaOnderwerp').value.trim(),tekst=document.getElementById('eaTekst').value.trim();
+if(!aan){alert('Geen geldig e-mailadres bekend voor deze klant. Vul dat eerst in.');return null}
+if(!onderwerp||!tekst){alert('Onderwerp of tekst is leeg.');return null}
+return {aan:aan,onderwerp:onderwerp,tekst:tekst};
+}
+async function eaVerseLead(id){
+try{const r=await fetch(`${FB_BASE}?auth=${await ensureAuthToken()}`);if(r.ok)return ((await r.json())||[]).find(x=>x&&x.id===id)||null;}catch(e){}
+return null;
+}
+// Verse stand ophalen: misschien is deze klant intussen al beantwoord, of is
+// de mail al op een ander apparaat verstuurd of geopend. Geeft de reden terug
+// waarom versturen niet mag, of ''.
+async function eaBlokkade(id){
+const vers=await eaVerseLead(id);
+if(!vers)return 'Ik kan nu niet controleren of deze klant al antwoord heeft gehad. Je tekst is bewaard. Probeer het zo opnieuw.';
+if((vers.eersteAntwoord&&['geopend','verstuurd','akkoord','controleren','beantwoord'].includes(vers.eersteAntwoord.status))||(vers.contacts||[]).some(c=>c.type==='mail'))
+return 'Voor deze klant staat al een concept open of is al een antwoord geregistreerd. Er is niets verstuurd. Herlaad de tracker om de laatste stand te zien.';
+return '';
+}
+// Direct versturen: legt je akkoord vast en start de mailbot, die de mail
+// vanaf store@ verstuurt. De status komt vanzelf terug bij de lead.
 async function eaVerstuur(){
 const d=deals.find(x=>x.id===editId);
 if(!d||!d.eersteAntwoord)return;
-const id=d.id,aan=eaAdres(d),onderwerp=document.getElementById('eaOnderwerp').value.trim(),tekst=document.getElementById('eaTekst').value.trim();
-if(!aan){alert('Geen geldig e-mailadres bekend voor deze klant. Vul dat eerst in.');return}
-if(!onderwerp||!tekst){alert('Onderwerp of tekst is leeg.');return}
-const url=eaOutlookUrl(aan,onderwerp,tekst);
-if(url.length>7500){alert('Deze mail is te lang om in Outlook te openen. Maak hem korter, of gebruik Kopieer.');return}
-if(!confirm(`Openen als concept in Outlook, vanaf store@q-line.com?\n\nAan: ${d.klant} (${aan})\n\n${onderwerp}\n\n${tekst}\n\nJe verzendt hem daarna zelf in Outlook. Controleer daar dat het postvak Store is. Staat er een andere afzender, verzend dan niet.`))return;
+const id=d.id,g=eaVerzendGegevens(d);
+if(!g)return;
+if(!confirm(`Nu versturen vanaf store@q-line.com?\n\nAan: ${d.klant} (${g.aan})\n\n${g.onderwerp}\n\n${g.tekst}${EA_ADRES}`))return;
 const btn=document.getElementById('eaVerstuurBtn');
 btn.disabled=true;btn.textContent='📨 Bezig...';
+const stop=m=>{btn.disabled=false;btn.textContent='📨 Verstuur';alert(m);};
+eaBewaar(d);
+const reden=await eaBlokkade(id);
+if(reden){stop(reden);return}
+const zet=velden=>{const x=deals.find(y=>y.id===id);x.eersteAntwoord=Object.assign({},x.eersteAntwoord,velden,{ts:new Date().toISOString()});};
+zet({status:'akkoord',akkoordAan:g.aan,fout:null});
+await fbSave(deals);
+const na=await eaVerseLead(id);
+if(!na||!na.eersteAntwoord||na.eersteAntwoord.status!=='akkoord'){
+zet({status:'concept'});save();stop('Opslaan is niet gelukt, dus de mail is niet verstuurd. Controleer je verbinding en probeer het opnieuw.');return}
+render();
+if(!await eaStartMailbot())alert('Je akkoord is bewaard, maar versturen kon niet direct starten. De mail gaat mee met de volgende ronde van de mailbot.');
+if(editId===id)vraagOpvolgDatum(id);
+}
+async function eaOpenOutlook(){
+const d=deals.find(x=>x.id===editId);
+if(!d||!d.eersteAntwoord)return;
+const id=d.id,g=eaVerzendGegevens(d);
+if(!g)return;
+const url=eaOutlookUrl(g.aan,g.onderwerp,g.tekst);
+if(url.length>7500){alert('Deze mail is te lang om in Outlook te openen. Maak hem korter, of gebruik Verstuur.');return}
+if(!confirm(`Openen als concept in Outlook, vanaf store@q-line.com?\n\nAan: ${d.klant} (${g.aan})\n\n${g.onderwerp}\n\n${g.tekst}\n\nJe verzendt hem daarna zelf in Outlook. Controleer daar dat het postvak Store is. Staat er een andere afzender, verzend dan niet.`))return;
+const btn=document.getElementById('eaOutlookBtn');
+btn.disabled=true;btn.textContent='📤 Bezig...';
 // Venster direct openen, anders houdt de browser het tegen.
 const w=window.open('','_blank');
-const stop=m=>{if(w)w.close();btn.disabled=false;btn.textContent='📨 Verstuur via Outlook';alert(m);};
+const stop=m=>{if(w)w.close();btn.disabled=false;btn.textContent='📤 Open in Outlook';alert(m);};
 if(!w){stop('Je browser houdt het nieuwe venster tegen. Sta pop-ups toe voor de tracker en probeer het opnieuw.');return}
 w.opener=null;
 eaBewaar(d);
-// Verse stand ophalen: misschien is deze klant intussen al beantwoord, of is
-// het concept al op een ander apparaat geopend.
-let vers=null;
-try{const r=await fetch(`${FB_BASE}?auth=${await ensureAuthToken()}`);if(r.ok)vers=((await r.json())||[]).find(x=>x&&x.id===id);}catch(e){}
-if(!vers){stop('Ik kan nu niet controleren of deze klant al antwoord heeft gehad. Je tekst is bewaard. Probeer het zo opnieuw.');return}
-if((vers.eersteAntwoord&&['geopend','verstuurd','akkoord','controleren','beantwoord'].includes(vers.eersteAntwoord.status))||(vers.contacts||[]).some(c=>c.type==='mail')){
-stop('Voor deze klant staat al een concept open of is al een antwoord geregistreerd. Er is niets geopend. Herlaad de tracker om de laatste stand te zien.');return}
-const nu=deals.find(x=>x.id===id);
-const ts=new Date().toISOString();
+const reden=await eaBlokkade(id);
+if(reden){stop(reden);return}
+const nu=deals.find(x=>x.id===id),ts=new Date().toISOString();
 nu.eersteAntwoord=Object.assign({},nu.eersteAntwoord,{status:'geopend',geopendOp:ts,fout:null,ts:ts});
 await fbSave(deals);
 w.location.href=url;

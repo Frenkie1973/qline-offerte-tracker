@@ -93,3 +93,13 @@ jobs:
           FIREBASE_TEAM_EMAIL: ${{ secrets.FIREBASE_TEAM_EMAIL }}
           FIREBASE_TEAM_PASSWORD: ${{ secrets.FIREBASE_TEAM_PASSWORD }}
         run: node scripts/mailbotSupport.js
+      # Alleen totalen, geen klantgegevens. Lukt dit niet, dan blijft de rest
+      # van de mailbot gewoon werken en toont Marketing de vorige cijfers.
+      - name: Totalen naar Marketing sturen
+        if: ${{ always() && !inputs.proef && !inputs.verzendtest }}
+        continue-on-error: true
+        env:
+          TZ: Europe/Amsterdam
+          FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
+          ROBUUST_MARKETING_TOKEN: ${{ secrets.ROBUUST_MARKETING_TOKEN }}
+        run: node scripts/marketingTotalen.js

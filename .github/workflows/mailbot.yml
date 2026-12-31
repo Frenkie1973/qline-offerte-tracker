@@ -5,8 +5,9 @@ name: Mailbox verwerken
 #  2. support@q-line.com -> supportmeldingen (scripts/mailbotSupport.js)
 # Zo pakt de knop "Check nu op nieuwe mail" in het dashboard ook direct de
 # support-mailbox mee.
-# Draait elk uur op minuut 7 (bewust niet op :00 — GitHub stelt geplande runs
-# op dat drukke moment vaak uit). Handmatig kan altijd via de knop.
+# Gepland op minuut 7 en 37. GitHub slaat geplande rondes vaak over, soms uren
+# achter elkaar. Daarom start een open dashboard zelf een ronde als de laatste
+# controle langer dan een uur geleden is. Handmatig kan altijd via de knop.
 
 # Nooit twee runs tegelijk, anders kunnen ze elkaars leads overschrijven.
 concurrency:
@@ -15,7 +16,7 @@ concurrency:
 
 on:
   schedule:
-    - cron: '7 * * * *'
+    - cron: '7,37 * * * *'
   workflow_dispatch:
     inputs:
       proef:

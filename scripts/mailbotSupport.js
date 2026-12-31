@@ -56,7 +56,7 @@ async function getState() {
 }
 async function putState(data) {
   const res = await fetch(STATE_URL, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-  if (!res.ok) throw new Error(`Status opslaan in Realtime Database mislukt: ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`Status opslaan in Realtime Database mislukt: ${res.status}`);
 }
 
 // ===== Firestore REST helpers (zelfde logica als in index.html) =====
@@ -92,20 +92,20 @@ function fsDecode(fields) {
 }
 async function fsList(token, col) {
   const res = await fetch(`${FS_BASE}/${col}?pageSize=300`, { headers: { Authorization: `Bearer ${token}` } });
-  if (!res.ok) throw new Error(`Firestore lezen (${col}) mislukt: HTTP ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`Firestore lezen (${col}) mislukt: HTTP ${res.status}`);
   const data = await res.json();
   if (!data.documents) return [];
   return data.documents.map((d) => ({ id: d.name.split('/').pop(), ...fsDecode(d.fields || {}) }));
 }
 async function fsCreate(token, col, obj) {
   const res = await fetch(`${FS_BASE}/${col}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: fsEncode(obj) }) });
-  if (!res.ok) throw new Error(`Firestore aanmaken (${col}) mislukt: HTTP ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`Firestore aanmaken (${col}) mislukt: HTTP ${res.status}`);
   return res.json();
 }
 async function fsUpdate(token, col, id, obj) {
   const mask = Object.keys(obj).map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
   const res = await fetch(`${FS_BASE}/${col}/${id}?${mask}`, { method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: fsEncode(obj) }) });
-  if (!res.ok) throw new Error(`Firestore bijwerken (${col}/${id}) mislukt: HTTP ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`Firestore bijwerken (${col}/${id}) mislukt: HTTP ${res.status}`);
   return res.json();
 }
 
@@ -121,7 +121,7 @@ async function signIn() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: FIREBASE_TEAM_EMAIL, password: FIREBASE_TEAM_PASSWORD, returnSecureToken: true }),
   });
-  if (!res.ok) throw new Error(`Inloggen bij Firebase mislukt: HTTP ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`Inloggen bij Firebase mislukt: HTTP ${res.status}`);
   const data = await res.json();
   return data.idToken;
 }
@@ -194,7 +194,7 @@ async function getAppToken() {
     grant_type: 'client_credentials',
   });
   const res = await fetch(url, { method: 'POST', body });
-  if (!res.ok) throw new Error(`Microsoft-token ophalen mislukt: ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`Microsoft-token ophalen mislukt: ${res.status}`);
   const data = await res.json();
   return data.access_token;
 }
@@ -203,7 +203,7 @@ async function fetchNewMessages(msToken, sinceISO) {
   const select = 'id,subject,from,receivedDateTime,bodyPreview,body';
   const url = `https://graph.microsoft.com/v1.0/users/${MAILBOX}/mailFolders/inbox/messages?$filter=${filter}&$select=${select}&$orderby=receivedDateTime asc&$top=100`;
   const res = await fetch(url, { headers: { Authorization: `Bearer ${msToken}` } });
-  if (!res.ok) throw new Error(`Support-mail ophalen mislukt: ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`Support-mail ophalen mislukt: ${res.status}`);
   const data = await res.json();
   return data.value || [];
 }
@@ -215,7 +215,7 @@ async function fetchSentMessages(msToken, sinceISO) {
     const url = `https://graph.microsoft.com/v1.0/users/${mailbox}/mailFolders/sentitems/messages?$filter=${filter}&$select=${select}&$orderby=sentDateTime asc&$top=100`;
     const res = await fetch(url, { headers: { Authorization: `Bearer ${msToken}` } });
     if (!res.ok) {
-      console.error(`Verzonden mail ophalen mislukt voor ${mailbox}: ${res.status} ${await res.text()}`);
+      console.error(`Verzonden mail ophalen mislukt voor ${mailbox}: ${res.status}`);
       continue;
     }
     const data = await res.json();

@@ -575,12 +575,76 @@ async function zetEersteAntwoord(id, velden) {
   if (!res.ok) throw new Error(`Leads opslaan mislukt: ${res.status}`);
 }
 
+// Vervolgantwoord op een klantbericht: zelfde regels, maar per bericht.
+async function zetVervolgVeld(id, k, velden) {
+  const vers = await leesLeads();
+  const lead = vers.find((x) => x && x.id === id);
+  if (!lead || !lead.vervolgen || !lead.vervolgen[k]) return;
+  lead.vervolgen[k] = { ...lead.vervolgen[k], ...velden, ts: new Date().toISOString() };
+  if (velden.status === 'verstuurd' && lead.status === 'nieuw') lead.status = 'contact';
+  const res = await fetch(fbUrl('leads'), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vers) });
+  if (!res.ok) throw new Error(`Leads opslaan mislukt: ${res.status}`);
+}
+
+async function verstuurVervolg(token, lead, k) {
+  const v = lead.vervolgen[k];
+  const email = eersteEmail(v.akkoordAan);
+  const tekst = zonderGroet(v.tekst);
+  const terug = (fout, extra = {}) => zetVervolgVeld(lead.id, k, { status: 'concept', fout, ...extra });
+  if (!email || email.endsWith('@q-line.com') || !v.onderwerp || !tekst) { await terug('Adres, onderwerp of tekst ontbreekt.'); return false; }
+  // Alleen precies de tekst waar Frank op Verstuur voor tikte.
+  if (v.akkoordVan !== kenmerk(v.onderwerp, v.tekst)) { await terug('De tekst is na je akkoord gewijzigd. Controleer hem en verstuur opnieuw.'); return false; }
+  if (!v.ondanksMail && await alGemaild(token, email, v.ontvangen)) {
+    await terug('Dit adres is na dit bericht al gemaild. Er is niets verstuurd. Kijk eerst in Verzonden items.', { alGemaild: true });
+    return false;
+  }
+  const slot = `${lead.id}__${k}`;
+  if (!(await claim(slot))) {
+    await zetVervolgVeld(lead.id, k, { status: 'controleren', fout: 'Niet zeker of deze mail al weg is. Kijk in Verzonden items van store@.' });
+    return false;
+  }
+  const message = {
+    subject: v.onderwerp,
+    body: { contentType: 'Text', content: tekst },
+    toRecipients: [{ emailAddress: { address: email } }],
+  };
+  // In-Reply-To en References, zodat de mail bij de klant in hetzelfde gesprek
+  // komt. Een webformulier heeft geen gesprek.
+  if (v.bronId && !v.webformulier && /^<[^<>\s]+>$/.test(v.bronId)) {
+    message.singleValueExtendedProperties = [{ id: 'String 0x1042', value: v.bronId }, { id: 'String 0x1039', value: v.bronId }];
+  }
+  let res = null;
+  try {
+    res = await fetch(`https://graph.microsoft.com/v1.0/users/${MAILBOX}/sendMail`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message, saveToSentItems: true }),
+    });
+  } catch (e) {
+    console.error('Verbinding met Microsoft verbroken tijdens versturen.');
+  }
+  if (res && res.ok) {
+    await zetVervolgVeld(lead.id, k, { status: 'verstuurd', definitief: tekst, verstuurdOp: new Date().toISOString(), fout: null });
+    return true;
+  }
+  if (res && res.status >= 400 && res.status < 500) {
+    await fetch(fbUrl(`eersteAntwoordLog/${encodeURIComponent(slot)}`), { method: 'DELETE' });
+    await terug(`Microsoft weigerde de mail (fout ${res.status}). Er is niets verstuurd.`);
+  } else {
+    await zetVervolgVeld(lead.id, k, { status: 'controleren', fout: 'Niet zeker of deze mail weg is. Kijk in Verzonden items van store@.' });
+  }
+  return false;
+}
+
 async function verstuurGoedgekeurde() {
   for (const s of ['FIREBASE_DB_SECRET', 'MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET']) {
     if (!process.env[s]) throw new Error(`Ontbrekend secret ${s}`);
   }
-  const klaar = (await leesLeads()).filter((l) => l && l.id && l.eersteAntwoord && l.eersteAntwoord.status === 'akkoord').slice(0, MAX_PER_RUN);
-  if (!klaar.length) {
+  const alle = await leesLeads();
+  const klaar = alle.filter((l) => l && l.id && l.eersteAntwoord && l.eersteAntwoord.status === 'akkoord').slice(0, MAX_PER_RUN);
+  const vervolgen = alle.filter((l) => l && l.id).flatMap((l) => Object.keys(l.vervolgen || {})
+    .filter((k) => l.vervolgen[k].status === 'akkoord').map((k) => ({ lead: l, k }))).slice(0, MAX_PER_RUN);
+  if (!klaar.length && !vervolgen.length) {
     console.log('Geen goedgekeurde mails om te versturen.');
     return;
   }
@@ -625,7 +689,8 @@ async function verstuurGoedgekeurde() {
       await zetEersteAntwoord(lead.id, { status: 'controleren', fout: 'Niet zeker of deze mail weg is. Kijk in Verzonden items van store@.' });
     }
   }
-  console.log(`${verstuurd} van ${klaar.length} goedgekeurde mail(s) verstuurd.`);
+  for (const { lead, k } of vervolgen) if (await verstuurVervolg(token, lead, k)) verstuurd++;
+  console.log(`${verstuurd} van ${klaar.length + vervolgen.length} goedgekeurde mail(s) verstuurd.`);
   // Even wachten, zodat mailbot.js hem hierna in Verzonden items ziet staan.
   if (verstuurd) await new Promise((r) => setTimeout(r, 10000));
 }
@@ -637,8 +702,15 @@ async function verstuurGoedgekeurde() {
 async function archiveer() {
   const map = String(process.env.ARCHIEF_MAP || '').trim();
   if (!map) { console.log('Archiveren staat uit.'); return; }
-  const klaar = (await leesLeads()).filter((l) => l && l.id && l.eersteAntwoord
-    && l.eersteAntwoord.status === 'verstuurd' && l.eersteAntwoord.bevestigd && l.eersteAntwoord.viaTracker && l.eersteAntwoord.archief !== 'ok').slice(0, MAX_PER_RUN);
+  const alle = (await leesLeads()).filter((l) => l && l.id);
+  const eerste = alle.filter((l) => l.eersteAntwoord
+    && l.eersteAntwoord.status === 'verstuurd' && l.eersteAntwoord.bevestigd && l.eersteAntwoord.viaTracker && l.eersteAntwoord.archief !== 'ok')
+    .map((lead) => ({ lead, mailId: (lead.mailIds || [])[0], nu: lead.eersteAntwoord.archief, zet: (archief) => zetEersteAntwoord(lead.id, { archief }) }));
+  // Vervolgantwoord: precies het beantwoorde klantbericht, op bericht-ID.
+  const vervolg = alle.flatMap((lead) => Object.entries(lead.vervolgen || {})
+    .filter(([, v]) => v.status === 'verstuurd' && v.bevestigd && v.bronId && v.archief !== 'ok')
+    .map(([k, v]) => ({ lead, mailId: v.bronId, afzender: v.afzender, nu: v.archief, zet: (archief) => zetVervolgVeld(lead.id, k, { archief }) })));
+  const klaar = [...eerste, ...vervolg].slice(0, MAX_PER_RUN);
   if (!klaar.length) return;
   const token = await getToken();
   const kop = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
@@ -648,35 +720,36 @@ async function archiveer() {
     if (!r.ok) throw new Error(`Microsoft gaf fout ${r.status}`);
     return (await r.json()).value || [];
   };
-  for (const lead of klaar) {
+  for (const { lead, mailId, afzender, nu, zet } of klaar) {
     let archief = 'ok';
     try {
       const mappen = await lees(`${basis}/mailFolders/inbox/childFolders?$filter=${encodeURIComponent(`displayName eq '${map.replace(/'/g, "''")}'`)}`);
       if (mappen.length !== 1) throw new Error(`Map "${map}" niet gevonden in store@`);
-      const mailId = (lead.mailIds || [])[0];
       if (!mailId) throw new Error('Bericht-ID van de aanvraag onbekend');
       const zoek = `messages?$filter=${encodeURIComponent(`internetMessageId eq '${mailId.replace(/'/g, "''")}'`)}&$select=id,body,from`;
       const mails = await lees(`${basis}/mailFolders/inbox/${zoek}`);
       // Zelf al naar de map gesleept? Dan is het klaar.
       const alDaar = !mails.length && (await lees(`${basis}/mailFolders/${mappen[0].id}/${zoek}`)).length === 1;
       if (alDaar) {
-        await zetEersteAntwoord(lead.id, { archief: 'ok' });
+        await zet('ok');
         continue;
       }
       if (mails.length !== 1) throw new Error('Originele aanvraag niet in Postvak IN gevonden');
       // Extra controle dat dit echt de aanvraag van deze klant is: op
       // referentienummer, of zonder nummer op het e-mailadres van de klant.
       const inhoud = `${mails[0].from?.emailAddress?.address || ''} ${mails[0].body?.content || ''}`.toLowerCase();
-      if (lead.aanvraagnr ? !inhoud.includes(String(lead.aanvraagnr).toLowerCase()) : !inhoud.includes(eersteEmail(lead.email) || '?')) {
+      if (afzender) {
+        if (!inhoud.includes(afzender)) throw new Error('Afzender van het klantbericht komt niet overeen');
+      } else if (lead.aanvraagnr ? !inhoud.includes(String(lead.aanvraagnr).toLowerCase()) : !inhoud.includes(eersteEmail(lead.email) || '?')) {
         throw new Error(lead.aanvraagnr ? 'Referentienummer komt niet overeen' : 'E-mailadres van de klant komt niet overeen');
       }
       const r = await fetch(`${basis}/messages/${mails[0].id}/move`, { method: 'POST', headers: kop, body: JSON.stringify({ destinationId: mappen[0].id }) });
       if (!r.ok) throw new Error(r.status === 403 ? 'geen recht om mail te verplaatsen' : `Microsoft gaf fout ${r.status}`);
     } catch (e) {
       archief = `Verzonden, archivering nog niet gelukt: ${e.message}.`;
-      console.error(`Aanvraag ${lead.aanvraagnr}: ${archief}`);
+      console.error(archief);
     }
-    if (archief !== lead.eersteAntwoord.archief) await zetEersteAntwoord(lead.id, { archief });
+    if (archief !== nu) await zet(archief);
   }
 }
 

@@ -8,9 +8,9 @@
 // Werking: ELKE ronde wordt het HELE Postvak IN van store@ gecontroleerd,
 // gelezen en ongelezen, zonder datumgrens. Staat een mail nog niet in de
 // leads, dan wordt hij een nieuwe lead, of een reactie bij een openstaande
-// lead van dezelfde klant. Is hij ouder dan 14 dagen en onvindbaar, dan komt
-// hij in het overzicht in het dashboard: Frank beslist of hij erin moet, zodat
-// er geen dubbele leads ontstaan. Het overzicht staat in /mailbotState.
+// lead van dezelfde klant. Regel van Frank (31-12-2026): wat in Postvak IN
+// staat, staat ook in de tracker, hoe oud ook. Alleen bounces en mails die hij
+// zelf verwijderde worden niet aangemaakt. Het overzicht staat in /mailbotState.
 //
 // De logs van GitHub Actions zijn openbaar: log NOOIT namen, adressen,
 // onderwerpen of mailtekst van klanten.
@@ -211,7 +211,7 @@ async function graphGetAll(url, token, maxPaginas = 20) {
 // Het hele Postvak IN van store@, oudste eerst. Submappen (zoals het archief
 // "Q-Line store aanvragen") vallen hier buiten.
 async function fetchInbox(token) {
-  const select = 'id,internetMessageId,subject,from,receivedDateTime,lastModifiedDateTime,bodyPreview,body';
+  const select = 'id,isRead,internetMessageId,subject,from,receivedDateTime,lastModifiedDateTime,bodyPreview,body';
   const url = `https://graph.microsoft.com/v1.0/users/${MAILBOX}/mailFolders/inbox/messages?$select=${select}&$orderby=receivedDateTime asc&$top=100`;
   return graphGetAll(url, token);
 }
@@ -541,8 +541,6 @@ async function main() {
     process.exit(1);
   }
 
-  // Ouder dan 14 dagen en niet in de tracker: niet zelf aanmaken, wel melden.
-  const oudGrens = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
   const fouten = [];
   const sentSinds = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
 
@@ -551,22 +549,29 @@ async function main() {
   console.log(`${messages.length} mail(s) in Postvak IN.`);
   if (messages.length >= 2000) fouten.push('Postvak IN heeft meer dan 2000 berichten. Niet alles is gecontroleerd.');
 
-  const leadsArr = await leesVerplicht('Leads', LEADS_URL);
-  if (!Array.isArray(leadsArr)) throw new Error('Leads in Firebase zijn geen lijst — afgebroken om niets te overschrijven.');
+  const alleLeads = await leesVerplicht('Leads', LEADS_URL);
+  if (!Array.isArray(alleLeads)) throw new Error('Leads in Firebase zijn geen lijst — afgebroken om niets te overschrijven.');
+  // Verwijderde leads kunnen nog in de lijst staan, maar zijn in het dashboard
+  // onzichtbaar. Een mail die alleen daarin zit, telt niet als 'in de tracker'.
+  const weg = (await leesVerplicht('Verwijderde leads', `${FB_BASE}/leadsVerwijderd.json${FB_AUTH_SUFFIX}`)) || {};
+  const leadsArr = alleLeads.filter((d) => d && !weg[String(d.id)]);
   // Signaal als er sinds de vorige run leads verdwenen zijn (iemand heeft een
   // oudere lijst opgeslagen). De bot maakt ze dan opnieuw aan; het dashboard
   // voegt eventuele dubbelingen daarna samen.
   const vorigeState = (await getJson(STATE_URL, {})) || {};
-  if (vorigeState.leadCount && leadsArr.length < vorigeState.leadCount - 2) {
-    console.log(`⚠️ WAARSCHUWING: ${vorigeState.leadCount - leadsArr.length} lead(s) verdwenen sinds de vorige run (${vorigeState.leadCount} -> ${leadsArr.length}). Iemand heeft een oudere leadslijst opgeslagen.`);
+  if (vorigeState.leadCount && alleLeads.length < vorigeState.leadCount - 2) {
+    console.log(`⚠️ WAARSCHUWING: ${vorigeState.leadCount - alleLeads.length} lead(s) verdwenen sinds de vorige run (${vorigeState.leadCount} -> ${alleLeads.length}). Iemand heeft een oudere leadslijst opgeslagen.`);
   }
   const nieuweLeads = [];
-  let eindAantal = leadsArr.length;
+  let eindAantal = alleLeads.length;
   const ignore = (await leesVerplicht('Verwijderde mails', IGNORE_URL)) || {};
   // Mails die Frank in het overzicht alsnog in de tracker wil.
   const ophalen = (await getJson(OPHALEN_URL, {})) || {};
   const opgehaald = [];
-  const overzicht = { inbox: messages.length, gekoppeld: 0, nieuw: 0, reacties: 0, verwijderd: 0, geenVerkoop: [], ontbreekt: [], fouten };
+  const overzicht = { inbox: messages.length, gekoppeld: 0, nieuw: 0, reacties: 0, verwijderd: 0, geenVerkoop: [], fouten,
+    // Elke mail apart. Het dashboard zoekt er zelf de lead bij, zodat de stand
+    // daar altijd klopt met wat Frank ziet.
+    mails: messages.map((m) => ({ k: sleutel(mailKey(m)), id: mailKey(m), vinger: `Ontvangen: ${new Date(m.receivedDateTime).toLocaleString('nl-NL')}`, van: String(m.from?.emailAddress?.name || m.from?.emailAddress?.address || '').replace(/^namens\s+/i, ''), onderwerp: String(m.subject || '').replace(/^Nieuw bericht van Q-Line:\s*-?\s*/i, 'Webformulier: '), ontvangen: m.receivedDateTime, gelezen: !!m.isRead, weg: isGenegeerd(ignore, m) })).reverse() };
 
   let samengevoegdTeller = 0;
   let uniekTeller = 0;
@@ -586,7 +591,6 @@ async function main() {
       const reden = geenVerkoop(m);
       if (isGenegeerd(ignore, m)) { overgeslagen++; overzicht.verwijderd++; continue; }
       if (reden) { overzicht.geenVerkoop.push({ ...regel, reden }); continue; }
-      if (m.receivedDateTime < oudGrens && (m.lastModifiedDateTime || '') < oudGrens) { overzicht.ontbreekt.push(regel); continue; }
     }
 
     const fromName = m.from?.emailAddress?.name || '';
@@ -683,11 +687,11 @@ async function main() {
     }
   }
 
-  // Vangnet: een recente reactie waar nog niet op geantwoord is, maar waar het
+  // Vangnet: een reactie in Postvak IN, hoe oud ook, waar nog niet op geantwoord
+  // is, maar waar het
   // concept van ontbreekt (van vóór deze versie, of overschreven door een oud
   // open dashboard). Een bestaande tekst blijft letterlijk behouden.
   for (const m of messages) {
-    if (m.receivedDateTime < oudGrens) continue;
     const key = mailKey(m);
     const lead = leadsArr.find((d) => d && (d.mailIds || []).includes(key));
     if (!lead || nieuweLeads.includes(lead) || lead.mailIds[0] === key || GESLOTEN_STATUSSEN.includes(lead.status)) continue;
@@ -815,7 +819,7 @@ async function main() {
   // Pas na het opslaan afvinken, zodat een mislukte ronde het opnieuw probeert.
   for (const k of opgehaald) await fetch(`${FB_BASE}/mailbotOphalen/${k}.json${FB_AUTH_SUFFIX}`, { method: 'DELETE' });
   await putJson(STATE_URL, { lastCheck: new Date().toISOString(), leadCount: eindAantal, overzicht });
-  console.log(`Overzicht: ${overzicht.inbox} in Postvak IN, ${overzicht.gekoppeld} al in de tracker, ${overzicht.nieuw} nieuw, ${overzicht.reacties} reactie(s), ${overzicht.verwijderd} eerder verwijderd, ${overzicht.geenVerkoop.length} geen verkoop, ${overzicht.ontbreekt.length} ontbreekt.`);
+  console.log(`Overzicht: ${overzicht.inbox} in Postvak IN, ${overzicht.gekoppeld} al in de tracker, ${overzicht.nieuw} nieuw, ${overzicht.reacties} reactie(s), ${overzicht.verwijderd} eerder verwijderd, ${overzicht.geenVerkoop.length} geen verkoop.`);
   console.log('Klaar.');
 }
 

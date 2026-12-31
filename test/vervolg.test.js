@@ -107,6 +107,14 @@ test('hele postvak verantwoord; oud en onvindbaar wordt gemeld en pas op verzoek
   assert.equal(w.db.leads.length, 2); assert.equal(w.db.mailbotState.overzicht.ontbreekt.length, 0); assert.equal(w.db.mailbotOphalen[o.ontbreekt[0].k], undefined);
 });
 
+test('mail in een onzichtbare, verwijderde lead telt niet als aanwezig', async () => {
+  wereld(); w.db.leads = [{ ...leadA(), id: 'V', mailIds: ['<m1@klant>'] }]; w.db.leadsVerwijderd = { V: true }; w.inbox = [{ ...M1(), isRead: false }];
+  await bot.main(); const o = w.db.mailbotState.overzicht;
+  assert.equal(o.gekoppeld, 0); assert.equal(o.ontbreekt.length, 1); assert.equal(o.mails.length, 1); assert.equal(o.mails[0].gelezen, false); assert.equal(w.db.leads.length, 1);
+  w.db.mailbotOphalen = { [o.ontbreekt[0].k]: true }; await bot.main(); assert.equal(w.db.leads.length, 2); assert.equal(w.db.mailbotState.overzicht.gekoppeld, 0);
+  await bot.main(); assert.equal(w.db.mailbotState.overzicht.gekoppeld, 1); assert.equal(w.db.leads.length, 2);
+});
+
 test('leads niet leesbaar: ronde stopt en schrijft niets', async () => {
   wereld({ leadsFout: true }); w.db.leads = [leadA()]; w.inbox = [M1()]; const voor = JSON.stringify(w.db);
   await assert.rejects(bot.main()); assert.equal(JSON.stringify(w.db), voor);

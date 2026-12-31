@@ -3136,6 +3136,12 @@ const nieuweMails=open.filter(d=>heeftNieuweContact(d)&&!heeftNieuweReactie(d));
 const rest=open.filter(d=>urg(d)==='ok').sort((a,b)=>sortVal(a)-sortVal(b));
 const geenDatum=open.filter(d=>d.status!=='nieuw'&&!d.nextContact);
 const nieuweLeads=open.filter(d=>d.status==='nieuw').sort((a,b)=>new Date(a.datum)-new Date(b.datum));
+// Nieuwe leads = precies wat in Postvak IN van store@ staat, één regel per mail.
+const postvak=mailLijst(),inPostvak=new Set(postvak.filter(x=>x.p.d).map(x=>x.p.d));
+const nieuwOverig=postvak.length?nieuweLeads.filter(d=>!inPostvak.has(d)):nieuweLeads;
+const nieuwHtml=(postvak.length?`<div class="sh"><div class="sl">🆕 Nieuwe leads — Postvak IN store@</div><div class="sline"></div><div class="sn">${postvak.length}</div></div>
+${mailRijen(postvak)}`:'')+(nieuwOverig.length?`<div class="sh"><div class="sl">🆕 ${postvak.length?'Nog nieuw, maar niet meer in Postvak IN':'Nieuwe leads'}</div><div class="sline"></div><div class="sn">${nieuwOverig.length}</div></div>
+${tbl(nieuwOverig)}`:'');
 // Filter toepassen
 let gefilterd=null;
 let filterTitel='';
@@ -3159,7 +3165,7 @@ const filterBtns=[
 {k:'bellen',l:'📞 Bellen nu',n:vandaagBellen.length,clr:vandaagBellen.length?'var(--red)':''},
 {k:'reactie',l:'📩 Reactie ontvangen',n:metReactie.length,clr:metReactie.length?'var(--accent)':''},
 {k:'offerte',l:'📄 Offerte verstuurd',n:open.filter(d=>d.status==='offerte').length},
-{k:'nieuw',l:'🆕 Nieuwe leads',n:nieuweLeads.length},
+{k:'nieuw',l:'🆕 Nieuwe leads',n:postvak.length||nieuweLeads.length},
 ].map(b=>`<button onclick="window.__dashFilter='${b.k}';render()" style="padding:8px 14px;border-radius:8px;font-size:12px;font-family:var(--mono);cursor:pointer;border:1.5px solid ${f===b.k?'var(--accent)':'var(--border)'};background:${f===b.k?'var(--accent-bg)':'var(--white)'};color:${b.clr||(f===b.k?'var(--accent)':'var(--muted)')};font-weight:${f===b.k?'600':'400'};white-space:nowrap">
 ${b.l}${b.n?` <span style="background:${f===b.k?'var(--accent)':'var(--border2)'};color:${f===b.k?'#fff':'var(--text)'};padding:1px 6px;border-radius:10px;font-size:10px;margin-left:4px">${b.n}</span>`:''}
 </button>`).join('');
@@ -3224,10 +3230,11 @@ return`<div onclick="show('analyse')" style="cursor:pointer;background:#fff8e6;b
 </div>
 </div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px">${filterBtns}</div>
-${gefilterd!==null?`
+${f==='nieuw'?(nieuwHtml||'<div class="empty">Geen nieuwe leads.</div>'):gefilterd!==null?`
 <div class="sh"><div class="sl">${filterTitel}</div><div class="sline"></div><div class="sn">${gefilterd.length}</div></div>
 ${gefilterd.length?tbl(gefilterd):'<div class="empty">Geen leads in deze categorie.</div>'}
 `:`
+${nieuwHtml}
 ${vandaagBellen.length?`
 <div class="sh"><div class="sl">🔴 Nu opvolgen — vandaag / te laat</div><div class="sline"></div><div class="sn">${vandaagBellen.length}</div></div>
 ${tbl(vandaagBellen)}
@@ -3243,10 +3250,6 @@ ${tbl(metReactie)}
 ${geenDatum.length?`
 <div class="sh"><div class="sl">⚠ Geen follow-up datum</div><div class="sline"></div><div class="sn">${geenDatum.length}</div></div>
 ${tbl(geenDatum)}
-`:''}
-${nieuweLeads.length?`
-<div class="sh"><div class="sl">🆕 Nieuwe leads</div><div class="sline"></div><div class="sn">${nieuweLeads.length}</div></div>
-${tbl(nieuweLeads)}
 `:''}
 ${rest.filter(d=>!metReactie.includes(d)&&!geenDatum.includes(d)).length?`
 <div class="sh"><div class="sl">Ingepland</div><div class="sline"></div><div class="sn">${rest.filter(d=>!metReactie.includes(d)&&!geenDatum.includes(d)).length}</div></div>
@@ -3954,24 +3957,25 @@ if(vvWacht(d)||(laatste&&laatste.type==='reactie'))return{d:d,s:'open',t:'Reacti
 if(!laatste)return d.status==='nieuw'?{d:d,s:'open',t:'Nieuw, nog niet beantwoord',c:'#c0392b'}:{d:d,s:'open',t:'Geen antwoord gevonden',c:'#c9820a'};
 return{d:d,s:'klaar',t:'Beantwoord',c:'#1a5c3a'};
 }
-window.__mailFilter='open';window.__mailOpen=false;
+// Alle mails uit Postvak IN van store@. Dit is de lijst Nieuwe leads: wat in
+// het postvak staat, staat hier ook. Eerst wat nog op Frank wacht.
+function mailLijst(){
+const o=(mailStatus&&mailStatus.overzicht)||{},rang={mist:0,open:0,klaar:1,weg:2};
+return(o.mails||[]).map(m=>{const g=(o.geenVerkoop||[]).find(x=>x.k===m.k),p=mailPlek(m);return{m:m,p:g&&p.s==='mist'?{s:'weg',t:'Geen verkoop: '+g.reden,c:'#777'}:p};})
+.sort((a,b)=>rang[a.p.s]-rang[b.p.s]||String(b.m.ontvangen).localeCompare(String(a.m.ontvangen)));
+}
+function mailRijen(alle){
+return`<div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:0 16px;margin-bottom:20px;font-size:14px">${alle.map((x,i)=>`<div ${x.p.d?`onclick="openEdit('${esc(x.p.d.id)}')"`:''} style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;padding:14px 0;${i?'border-top:1px solid var(--border);':''}${x.p.d?'cursor:pointer':''}"><span style="flex:1 1 220px;min-width:0;overflow-wrap:anywhere">${x.m.gelezen?'':'<span title="Ongelezen in Outlook" style="color:#1a6090">●</span> '}<b>${esc(x.m.van)}</b>${x.p.d&&x.p.d.klant&&x.p.d.klant!==x.m.van?` <span style="color:var(--hint)">staat bij ${esc(x.p.d.klant)}</span>`:''}<br>${esc(x.m.onderwerp)} <span style="color:var(--hint)">· ${esc(eaTijd(x.m.ontvangen))}</span></span><span style="font-weight:700;color:${x.p.c}">${esc(x.p.t)}</span>${x.p.d?'':`<button class="btn" style="padding:12px 14px;font-size:14px" onclick="mailAlsnog('${String(x.m.k).replace(/[^a-z0-9]/gi,'')}',this)">Zet in tracker</button>`}</div>`).join('')}</div>`;
+}
 function mailStatusHtml(){
 const s=mailStatus;
 if(!s||!s.lastCheck)return'';
-const min=Math.max(0,Math.round((Date.now()-Date.parse(s.lastCheck))/60000)),oud=min>120,o=s.overzicht||{};
+const min=Math.max(0,Math.round((Date.now()-Date.parse(s.lastCheck))/60000)),oud=min>120,o=s.overzicht||{},alle=mailLijst();
 const geleden=min<1?'zojuist':min<60?`${min} min geleden`:min<1440?`${Math.round(min/60)} uur geleden`:`${Math.round(min/1440)} dagen geleden`;
-const alle=(o.mails||[]).map(m=>{const g=(o.geenVerkoop||[]).find(x=>x.k===m.k),p=mailPlek(m);return{m:m,p:g&&p.s==='mist'?{s:'weg',t:'Geen verkoop: '+g.reden,c:'#777',alsnog:true}:p};});
-const tel=k=>alle.filter(x=>x.p.s===k).length,mist=tel('mist'),open=tel('open'),ongelezen=alle.filter(x=>!x.m.gelezen).length;
-const f=window.__mailFilter,toon=alle.filter(x=>f==='alle'||(f==='open'?['open','mist'].includes(x.p.s):!['open','mist'].includes(x.p.s)));
-const knop=(k,t,n)=>`<button class="btn" style="padding:12px 14px;font-size:14px;margin:0 6px 6px 0;${f===k?'border-color:var(--accent);color:var(--accent);font-weight:700':''}" onclick="window.__mailFilter='${k}';render()">${t} (${n})</button>`;
-const rij=x=>`<div ${x.p.d?`onclick="openEdit('${esc(x.p.d.id)}')"`:''} style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;padding:12px 0;border-top:1px solid var(--border);${x.p.d?'cursor:pointer':''}"><span style="flex:1 1 220px;min-width:0;overflow-wrap:anywhere">${x.m.gelezen?'':'<span title="Ongelezen in Outlook" style="color:#1a6090">●</span> '}<b>${esc(x.m.van)}</b>${x.p.d&&x.p.d.klant&&x.p.d.klant!==x.m.van?` <span style="color:var(--hint)">staat bij ${esc(x.p.d.klant)}</span>`:''}<br>${esc(x.m.onderwerp)} <span style="color:var(--hint)">· ${esc(eaTijd(x.m.ontvangen))}</span></span><span style="font-weight:700;color:${x.p.c}">${esc(x.p.t)}</span>${x.p.s==='mist'||x.p.alsnog?`<button class="btn" style="padding:12px 14px;font-size:14px" onclick="mailAlsnog('${String(x.m.k).replace(/[^a-z0-9]/gi,'')}',this)">Zet in tracker</button>`:''}</div>`;
-return`<div style="background:#fff;border:1px solid ${oud||mist||(o.fouten||[]).length?'#f0b429':'var(--border)'};border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:14px">
-<div>${oud?'⚠':'📬'} <b>Store-postvak: ${alle.length||o.inbox||0} mails, ${ongelezen} ongelezen in Outlook</b> · ${geleden} gecontroleerd</div>
-${(o.fouten||[]).map(x=>`<div style="color:#c0392b">⚠ ${esc(x)}</div>`).join('')}
-${alle.length?`<div style="margin-top:4px"><b style="color:${open?'#c0392b':'#1a5c3a'}">${open} wacht${open===1?'':'en'} op jou</b> · ${tel('klaar')} beantwoord of afgesloten · ${tel('weg')} verwijderd of geen verkoop${mist?` · <b style="color:#c0392b">${mist} niet in de tracker</b>`:''}</div>
-<details style="margin-top:8px" ${window.__mailOpen?'open':''} ontoggle="window.__mailOpen=this.open"><summary style="cursor:pointer;padding:8px 0;font-weight:700">Bekijk alle mails uit het postvak</summary>
-<div style="margin:6px 0">${knop('open','Wacht op jou',open+mist)}${knop('klaar','Afgehandeld',tel('klaar')+tel('weg'))}${knop('alle','Alle',alle.length)}</div>
-${toon.map(rij).join('')||'<div style="padding:10px 0">Niets in deze lijst.</div>'}</details>`:''}</div>`;
+const open=alle.filter(x=>['open','mist'].includes(x.p.s)).length;
+return`<div onclick="window.__dashFilter='nieuw';render()" style="cursor:pointer;background:#fff;border:1px solid ${oud||(o.fouten||[]).length?'#f0b429':'var(--border)'};border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:14px">
+${oud?'⚠':'📬'} <b>Store-postvak: ${alle.length||o.inbox||0} mails${alle.length?`, ${alle.filter(x=>!x.m.gelezen).length} ongelezen`:''}</b>${alle.length?` · <b style="color:${open?'#c0392b':'#1a5c3a'}">${open} wacht${open===1?'':'en'} op jou</b>`:''} · ${geleden} gecontroleerd
+${(o.fouten||[]).map(x=>`<div style="color:#c0392b">⚠ ${esc(x)}</div>`).join('')}</div>`;
 }
 async function mailAlsnog(k,btn){
 btn.disabled=true;

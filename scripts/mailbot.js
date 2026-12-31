@@ -8,9 +8,9 @@
 // Werking: ELKE ronde wordt het HELE Postvak IN van store@ gecontroleerd,
 // gelezen en ongelezen, zonder datumgrens. Staat een mail nog niet in de
 // leads, dan wordt hij een nieuwe lead, of een reactie bij een openstaande
-// lead van dezelfde klant. Is hij ouder dan 14 dagen en onvindbaar, dan komt
-// hij in het overzicht in het dashboard: Frank beslist of hij erin moet, zodat
-// er geen dubbele leads ontstaan. Het overzicht staat in /mailbotState.
+// lead van dezelfde klant. Regel van Frank (31-12-2026): wat in Postvak IN
+// staat, staat ook in de tracker, hoe oud ook. Alleen bounces en mails die hij
+// zelf verwijderde worden niet aangemaakt. Het overzicht staat in /mailbotState.
 //
 // De logs van GitHub Actions zijn openbaar: log NOOIT namen, adressen,
 // onderwerpen of mailtekst van klanten.
@@ -541,7 +541,7 @@ async function main() {
     process.exit(1);
   }
 
-  // Ouder dan 14 dagen en niet in de tracker: niet zelf aanmaken, wel melden.
+  // Alleen voor recente reacties alsnog een concept klaarzetten.
   const oudGrens = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
   const fouten = [];
   const sentSinds = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
@@ -557,7 +557,6 @@ async function main() {
   // onzichtbaar. Een mail die alleen daarin zit, telt niet als 'in de tracker'.
   const weg = (await leesVerplicht('Verwijderde leads', `${FB_BASE}/leadsVerwijderd.json${FB_AUTH_SUFFIX}`)) || {};
   const leadsArr = alleLeads.filter((d) => d && !weg[String(d.id)]);
-  const onzichtbaar = alleLeads.filter((d) => d && weg[String(d.id)]);
   // Signaal als er sinds de vorige run leads verdwenen zijn (iemand heeft een
   // oudere lijst opgeslagen). De bot maakt ze dan opnieuw aan; het dashboard
   // voegt eventuele dubbelingen daarna samen.
@@ -571,7 +570,7 @@ async function main() {
   // Mails die Frank in het overzicht alsnog in de tracker wil.
   const ophalen = (await getJson(OPHALEN_URL, {})) || {};
   const opgehaald = [];
-  const overzicht = { inbox: messages.length, gekoppeld: 0, nieuw: 0, reacties: 0, verwijderd: 0, geenVerkoop: [], ontbreekt: [], fouten,
+  const overzicht = { inbox: messages.length, gekoppeld: 0, nieuw: 0, reacties: 0, verwijderd: 0, geenVerkoop: [], fouten,
     // Elke mail apart. Het dashboard zoekt er zelf de lead bij, zodat de stand
     // daar altijd klopt met wat Frank ziet.
     mails: messages.map((m) => ({ k: sleutel(mailKey(m)), id: mailKey(m), vinger: `Ontvangen: ${new Date(m.receivedDateTime).toLocaleString('nl-NL')}`, van: String(m.from?.emailAddress?.name || m.from?.emailAddress?.address || '').replace(/^namens\s+/i, ''), onderwerp: String(m.subject || '').replace(/^Nieuw bericht van Q-Line:\s*-?\s*/i, 'Webformulier: '), ontvangen: m.receivedDateTime, gelezen: !!m.isRead, weg: isGenegeerd(ignore, m) })).reverse() };
@@ -594,7 +593,6 @@ async function main() {
       const reden = geenVerkoop(m);
       if (isGenegeerd(ignore, m)) { overgeslagen++; overzicht.verwijderd++; continue; }
       if (reden) { overzicht.geenVerkoop.push({ ...regel, reden }); continue; }
-      if ((m.receivedDateTime < oudGrens && (m.lastModifiedDateTime || '') < oudGrens) || inboxMailAlVerwerkt(onzichtbaar, m)) { overzicht.ontbreekt.push(regel); continue; }
     }
 
     const fromName = m.from?.emailAddress?.name || '';
@@ -823,7 +821,7 @@ async function main() {
   // Pas na het opslaan afvinken, zodat een mislukte ronde het opnieuw probeert.
   for (const k of opgehaald) await fetch(`${FB_BASE}/mailbotOphalen/${k}.json${FB_AUTH_SUFFIX}`, { method: 'DELETE' });
   await putJson(STATE_URL, { lastCheck: new Date().toISOString(), leadCount: eindAantal, overzicht });
-  console.log(`Overzicht: ${overzicht.inbox} in Postvak IN, ${overzicht.gekoppeld} al in de tracker, ${overzicht.nieuw} nieuw, ${overzicht.reacties} reactie(s), ${overzicht.verwijderd} eerder verwijderd, ${overzicht.geenVerkoop.length} geen verkoop, ${overzicht.ontbreekt.length} ontbreekt.`);
+  console.log(`Overzicht: ${overzicht.inbox} in Postvak IN, ${overzicht.gekoppeld} al in de tracker, ${overzicht.nieuw} nieuw, ${overzicht.reacties} reactie(s), ${overzicht.verwijderd} eerder verwijderd, ${overzicht.geenVerkoop.length} geen verkoop.`);
   console.log('Klaar.');
 }
 

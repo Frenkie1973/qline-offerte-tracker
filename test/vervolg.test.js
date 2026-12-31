@@ -97,22 +97,14 @@ test('herhaalde ronde maakt niets dubbel', async () => {
   const o = w.db.mailbotState.overzicht; assert.equal(o.inbox, 2); assert.equal(o.gekoppeld, 2);
 });
 
-test('hele postvak verantwoord; oud en onvindbaar wordt gemeld en pas op verzoek toegevoegd', async () => {
-  wereld(); w.db.leads = [leadA()];
-  w.inbox = [mail('oud', 'oud@x.nl', 'Oude Klant', uur(24 * 40), 'Hallo', 'Vraag'), mail('d', 'MAILER-DAEMON@x.com', '', uur(3), 'bounce', 'Undeliverable'), { ...M1(), internetMessageId: '<a0@klant>' }];
+test('alles uit Postvak IN komt in de tracker, ook oud; bounce en verwijderd alleen op verzoek', async () => {
+  wereld(); w.db.leads = [leadA(), { ...leadA(), id: 'V', email: 'v@x.nl', aanvraagnr: '', mailIds: ['<v@klant>'] }]; w.db.leadsVerwijderd = { V: true };
+  w.inbox = [mail('oud', 'oud@x.nl', 'Oude Klant', uur(24 * 40), 'Hallo', 'Vraag'), mail('v', 'v@x.nl', 'Onzichtbaar', uur(24 * 30), 'Hallo', 'Vraag 2'), mail('d', 'MAILER-DAEMON@x.com', '', uur(3), 'bounce', 'Undeliverable'), { ...M1(), internetMessageId: '<a0@klant>' }, mail('spam', 's@s.nl', 'Spam', uur(9), 'x', 'SEO')];
+  w.db.mailbotIgnore = { [encodeURIComponent('<spam@klant>').replace(/\./g, '%2E')]: true };
   await bot.main(); let o = w.db.mailbotState.overzicht;
-  assert.deepEqual([o.inbox, o.gekoppeld, o.nieuw, o.ontbreekt.length, o.geenVerkoop.length], [3, 1, 0, 1, 1]);
-  assert.equal(w.db.leads.length, 1);
-  w.db.mailbotOphalen = { [o.ontbreekt[0].k]: true }; await bot.main();
-  assert.equal(w.db.leads.length, 2); assert.equal(w.db.mailbotState.overzicht.ontbreekt.length, 0); assert.equal(w.db.mailbotOphalen[o.ontbreekt[0].k], undefined);
-});
-
-test('mail in een onzichtbare, verwijderde lead telt niet als aanwezig', async () => {
-  wereld(); w.db.leads = [{ ...leadA(), id: 'V', mailIds: ['<m1@klant>'] }]; w.db.leadsVerwijderd = { V: true }; w.inbox = [{ ...M1(), isRead: false }];
-  await bot.main(); const o = w.db.mailbotState.overzicht;
-  assert.equal(o.gekoppeld, 0); assert.equal(o.ontbreekt.length, 1); assert.equal(o.mails.length, 1); assert.equal(o.mails[0].gelezen, false); assert.equal(w.db.leads.length, 1);
-  w.db.mailbotOphalen = { [o.ontbreekt[0].k]: true }; await bot.main(); assert.equal(w.db.leads.length, 2); assert.equal(w.db.mailbotState.overzicht.gekoppeld, 0);
-  await bot.main(); assert.equal(w.db.mailbotState.overzicht.gekoppeld, 1); assert.equal(w.db.leads.length, 2);
+  assert.deepEqual([o.inbox, o.gekoppeld, o.nieuw, o.geenVerkoop.length, o.verwijderd, o.mails.length], [5, 1, 2, 1, 1, 5]);
+  const n = w.db.leads.length; await bot.main(); assert.equal(w.db.leads.length, n, 'geen dubbele'); assert.equal(w.db.mailbotState.overzicht.gekoppeld, 3);
+  w.db.mailbotOphalen = { [sleutel('<spam@klant>')]: true }; await bot.main(); assert.equal(w.db.leads.length, n + 1);
 });
 
 test('leads niet leesbaar: ronde stopt en schrijft niets', async () => {

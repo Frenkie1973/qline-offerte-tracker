@@ -541,8 +541,6 @@ async function main() {
     process.exit(1);
   }
 
-  // Alleen voor recente reacties alsnog een concept klaarzetten.
-  const oudGrens = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
   const fouten = [];
   const sentSinds = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
 
@@ -689,11 +687,11 @@ async function main() {
     }
   }
 
-  // Vangnet: een recente reactie waar nog niet op geantwoord is, maar waar het
+  // Vangnet: een reactie in Postvak IN, hoe oud ook, waar nog niet op geantwoord
+  // is, maar waar het
   // concept van ontbreekt (van vóór deze versie, of overschreven door een oud
   // open dashboard). Een bestaande tekst blijft letterlijk behouden.
   for (const m of messages) {
-    if (m.receivedDateTime < oudGrens) continue;
     const key = mailKey(m);
     const lead = leadsArr.find((d) => d && (d.mailIds || []).includes(key));
     if (!lead || nieuweLeads.includes(lead) || lead.mailIds[0] === key || GESLOTEN_STATUSSEN.includes(lead.status)) continue;

@@ -107,6 +107,13 @@ test('alles uit Postvak IN komt in de tracker, ook oud; bounce en verwijderd all
   w.db.mailbotOphalen = { [sleutel('<spam@klant>')]: true }; await bot.main(); assert.equal(w.db.leads.length, n + 1);
 });
 
+test('oude onbeantwoorde reactie krijgt een concept; beantwoorde niet', async () => {
+  wereld(); const oud = { ...M1(), receivedDateTime: uur(24 * 35), lastModifiedDateTime: uur(24 * 35) };
+  const l = (c) => ({ ...leadA(), mailIds: ['<a0@klant>', '<m1@klant>'], contacts: [{ type: 'mail', datum: '1 nov' }, { type: 'reactie', datum: '26 nov' }, ...c] });
+  w.db.leads = [l([])]; w.inbox = [oud]; await bot.main(); assert.equal(lead().vervolgen[sleutel('<m1@klant>')].status, 'concept');
+  wereld(); w.db.leads = [l([{ type: 'mail', datum: '27 nov' }])]; w.inbox = [oud]; await bot.main(); assert.equal(lead().vervolgen, undefined);
+});
+
 test('leads niet leesbaar: ronde stopt en schrijft niets', async () => {
   wereld({ leadsFout: true }); w.db.leads = [leadA()]; w.inbox = [M1()]; const voor = JSON.stringify(w.db);
   await assert.rejects(bot.main()); assert.equal(JSON.stringify(w.db), voor);
